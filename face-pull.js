@@ -2,8 +2,8 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=8";
-import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=8";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=9";
+import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=9";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -12,7 +12,7 @@ const HAND_MODEL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
-const SLIP = 1.3; // pull farther than this many face-widths and the skin slips out
+const SLIP = 0.8; // pull farther than this many face-widths and the skin slips out (real skin doesn't go far)
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
 
@@ -135,25 +135,58 @@ float tent(float s, float t, float L, float r, float back) {
   return along * exp(-t * t / (w * w));
 }
 
-void main() {
-  vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
-  vec2 p = vec2(img.x * uAspect, img.y);
-  vec2 disp = vec2(0.0);
+// How the skin at p has moved (xy) and how far it is lifted off the face (z).
+// Stiff parts (eyes, lips, nose) stay where they are.
+vec3 skinMove(vec2 p) {
+  vec3 m = vec3(0.0);
   for (int i = 0; i < N; i++) {
     float L = length(uPull[i]);
     if (L < 1e-5) continue;
     vec2 n = uPull[i] / L;
     vec2 q = p - uGrab[i];
-    disp += n * tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i]);
+    float a = tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i]);
+    m += vec3(n * a, abs(a));
   }
-  float stiff = texture2D(uMask, img).b;
-  vec2 src = p - disp * (1.0 - stiff); // stiff parts stay where they are
-  vec2 suv = clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0);
+  return m * (1.0 - texture2D(uMask, vec2(p.x / uAspect, p.y)).b);
+}
+
+const vec3 LIGHT = vec3(0.0, -0.45, 0.89); // from above and in front (image y points down)
+const float LIFT = 1.3;    // how strongly lifted skin tilts toward or away from the light
+const float SHADOW = 0.03; // how far below a lifted flap its shadow falls
+
+void main() {
+  vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
+  vec2 p = vec2(img.x * uAspect, img.y);
+  vec3 m0 = skinMove(p);
+  vec2 suv = clamp(vec2((p.x - m0.x) / uAspect, p.y - m0.y), 0.0, 1.0);
   vec3 warped = texture2D(uVideo, suv).rgb;
   vec3 real = texture2D(uVideo, img).rgb;
   vec4 mSrc = texture2D(uMask, suv);
   float skin = mSrc.g * (1.0 - mSrc.r); // fetched pixel is face, not hand
+
+  if (m0.z > 1e-4) {
+    // Shading: the lifted skin is a raised fold. Its slope comes from how fast
+    // the lift changes; slopes facing the light get brighter, others darker.
+    float e = 0.004;
+    vec3 mx = skinMove(p + vec2(e, 0.0)), my = skinMove(p + vec2(0.0, e));
+    vec3 nrm = normalize(vec3(-(mx.z - m0.z) / e * LIFT, -(my.z - m0.z) / e * LIFT, 1.0));
+    float shade = clamp(dot(nrm, LIGHT) / LIGHT.z, 0.55, 1.35);
+    float spec = pow(max(dot(reflect(-LIGHT, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    // Stretch: how much the skin's area has grown. Stretched skin goes paler.
+    vec2 jx = vec2(1.0, 0.0) - (mx.xy - m0.xy) / e, jy = vec2(0.0, 1.0) - (my.xy - m0.xy) / e;
+    float thin = clamp(1.0 - (jx.x * jy.y - jx.y * jy.x), 0.0, 1.0);
+    warped = warped * shade + spec * 0.1;
+    warped = mix(warped, warped * vec3(1.05, 0.98, 0.96) + 0.06, thin * 0.5);
+  }
   vec3 col = mix(real, warped, skin);
+
+  // Soft shadow of a lifted flap on whatever is just below it.
+  vec2 above = p - vec2(0.0, SHADOW);
+  vec3 ma = skinMove(above);
+  vec2 aSrc = vec2((above.x - ma.x) / uAspect, above.y - ma.y);
+  float flapAbove = smoothstep(0.0, 0.06, ma.z) * texture2D(uMask, clamp(aSrc, 0.0, 1.0)).g;
+  col *= 1.0 - 0.35 * flapAbove * (1.0 - smoothstep(0.0, 0.03, m0.z));
+
   float hand = texture2D(uMask, img).r;
   gl_FragColor = vec4(mix(col, real, hand), 1.0);
 }`;
