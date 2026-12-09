@@ -101,6 +101,24 @@ export const clearOverlay = () => octx.clearRect(0, 0, innerWidth, innerHeight);
 sizeCanvas(overlay, octx);
 addEventListener("resize", () => sizeCanvas(overlay, octx));
 
+// ---------- The dock and the note under a test ----------
+
+/** Fold the dock down to its main reading, or open it again. */
+export function foldDock(folded) {
+  $("dock").classList.toggle("collapsed", folded);
+  const b = $("btnCollapse");
+  b.setAttribute("aria-expanded", !folded);
+  b.title = folded ? "Open panel" : "Fold panel away";
+  b.setAttribute("aria-label", b.title);
+  refit($("dock"));
+}
+export const dockFolded = () => $("dock").classList.contains("collapsed");
+
+/** A line of help while the panels are away for a test. A small window shows only the first part. */
+export function testNote(text, more = "") {
+  $("testNote").replaceChildren(text, Object.assign(document.createElement("span"), { textContent: ` ${more}` }));
+}
+
 // ---------- Status line and readings ----------
 
 const statuses = {};

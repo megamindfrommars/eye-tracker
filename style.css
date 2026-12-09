@@ -25,6 +25,7 @@
   --chart-type: "Optician Sans", var(--ui);
 
   --gap: 16px;
+  --dock-w: clamp(336px, 22vw, 420px);
   --radius: 6px;
   --lift: 0 12px 32px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -91,6 +92,12 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   letter-spacing: 0.04em;
   text-transform: uppercase;
 }
+#offIntro {
+  max-width: 40ch;
+  margin: -8px 0 6px;
+  font-size: 16px;
+  text-wrap: balance;
+}
 #startNote {
   max-width: 42ch;
   min-height: 3em;
@@ -98,6 +105,32 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   color: var(--night-text);
   text-wrap: balance;
 }
+
+/* One line of help while the panels are away for a test. It sits in the gap
+   between the two lowest rows of targets; with results on screen it moves
+   beside the folded dock. */
+#testNote {
+  position: fixed;
+  z-index: 29; /* under the target, which crosses it on the way between points */
+  left: var(--gap);
+  right: var(--gap);
+  top: 81.5%;
+  translate: 0 -50%;
+  display: none;
+  width: fit-content;
+  max-width: 60ch;
+  margin: 0 auto;
+  padding: 8px 14px;
+  border-radius: 4px;
+  background: rgba(12, 13, 13, 0.82);
+  color: var(--night-text);
+  text-align: center;
+  text-wrap: balance;
+  pointer-events: none;
+}
+.testing #testNote, .results #testNote { display: block; }
+.results #testNote { left: calc(var(--dock-w) + 2 * var(--gap)); top: auto; bottom: var(--gap); translate: none; }
+@media (max-width: 720px) { .testing #testNote span { display: none; } } /* stays clear of the outer targets */
 
 /* ---------- Pointers and marks over the camera ---------- */
 
@@ -261,7 +294,7 @@ kbd {
   transition: background 0.15s;
 }
 .modes a:hover { background: var(--chart-press); }
-.modes a[aria-current] { background: var(--ink); color: var(--chart); }
+.modes a[aria-current] { background: var(--ink); color: var(--chart); transition: none; }
 
 /* Top right: camera state */
 #chip {
@@ -276,20 +309,23 @@ kbd {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.live {
+.live { /* an empty ring while the camera is off */
   width: 9px;
   height: 9px;
   margin-right: -4px;
   border-radius: 50%;
-  background: var(--rule);
+  box-shadow: inset 0 0 0 1.5px var(--ink-faint);
 }
-[data-camera="starting"] .live { background: var(--amber); }
-[data-camera="on"] .live { background: var(--red); }
+[data-camera="starting"] .live { background: var(--amber); box-shadow: none; }
+[data-camera="on"] .live { background: var(--red); box-shadow: none; }
 #chip .fps, #chip .private, #chip .version {
   padding-left: 12px;
   border-left: 1px solid var(--rule);
 }
 #chip .fps { min-width: 4.6em; }
+#chip .fps.slow { color: var(--amber); font-weight: 600; }
+.slow-note, #chip .short { display: none; }
+.slow .slow-note { display: inline; }
 #chip .version { color: var(--ink-soft); }
 body:not([data-camera="on"]) #chip .fps { display: none; }
 
@@ -299,9 +335,10 @@ body:not([data-camera="on"]) #chip .fps { display: none; }
   bottom: var(--gap);
   display: flex;
   flex-direction: column;
-  width: 336px;
+  width: var(--dock-w);
   max-height: calc(100dvh - 2 * var(--gap) - 64px);
 }
+body:not([data-camera="on"]) #dock { display: none; } /* nothing to read until the camera is on */
 .dock-head {
   display: flex;
   align-items: center;
@@ -314,8 +351,15 @@ body:not([data-camera="on"]) #chip .fps { display: none; }
   overflow-y: auto;
   scrollbar-width: thin;
   scrollbar-color: var(--rule) transparent;
+  container-type: inline-size; /* the readings scale with the dock */
 }
-#dock.collapsed #dockBody { display: none; }
+/* Folded away, the dock keeps its main reading. */
+#dock.collapsed #status,
+#dock.collapsed section > :not(.ladder),
+#dock.collapsed .line:not(:first-child) { display: none; }
+#dock.collapsed .ladder { margin: 0; }
+#dock.collapsed .line:first-child { margin: 0; padding-bottom: 0; border: 0; }
+#dock.collapsed #dockBody { padding-bottom: 14px; }
 #btnCollapse .icon { transition: rotate 0.25s var(--ease); }
 #dock.collapsed #btnCollapse .icon { rotate: 180deg; }
 
@@ -328,8 +372,9 @@ body:not([data-camera="on"]) #chip .fps { display: none; }
 }
 #status b { color: var(--ink); font-weight: 600; }
 
-/* The reading ladder: lines step down in size like an eye chart, each with
-   its label at the side. The red rule sits under the main line. */
+/* The reading ladder: lines step down in size like an eye chart. The main
+   line has its label underneath and the red rule below; the others have
+   their label at the side. */
 .ladder { margin: 0 0 14px; }
 .line {
   display: grid;
@@ -358,15 +403,18 @@ body:not([data-camera="on"]) #chip .fps { display: none; }
   text-align: right;
   text-wrap: balance;
 }
-.line:nth-child(1) dd { font-size: 36px; }
+.line:nth-child(1) dd { font-size: clamp(40px, 14.3cqw, 56px); }
 .line:nth-child(2) dd { font-size: 26px; }
 .line:nth-child(3) dd { font-size: 20px; }
-.line:nth-child(4) dd { font-size: 16px; }
+.line:nth-child(4) dd { font-size: 18px; }
 .line:first-child {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 5px;
   margin-bottom: 5px;
-  padding-bottom: 9px;
+  padding-bottom: 10px;
   border-bottom: 2px solid var(--red);
 }
+.line:first-child dt { grid-area: 2 / 1; max-width: none; text-align: left; }
 dd[data-state="ok"] { color: var(--green); }
 dd[data-state="warn"] { color: var(--amber); }
 dd[data-state="bad"] { color: var(--red); }
@@ -412,6 +460,7 @@ body:not([data-camera="on"]) #eyeZoom { display: none; }
   text-underline-offset: 3px;
 }
 .btn.quiet:hover:not(:disabled) { background: transparent; text-decoration-thickness: 2px; }
+.btn.quiet:disabled { border-color: transparent; text-decoration: none; }
 .btn.big { min-height: 54px; padding: 12px 24px; font-size: 16px; }
 #cameraOff .btn.primary { border-color: var(--chart); background: var(--chart); color: var(--ink); }
 #cameraOff .btn.primary:hover:not(:disabled) { background: #fff; }
@@ -440,11 +489,12 @@ input[type="checkbox"] { flex: none; width: 16px; height: 16px; margin: 0; accen
 
 .slider {
   display: grid;
-  grid-template-columns: 8.5em 1fr;
+  grid-template-columns: 8.5em 1fr 2.6em;
   align-items: center;
   gap: 12px;
   min-height: 32px;
 }
+.slider output { color: var(--ink-soft); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; }
 input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
 
 .hint { margin: 10px 0 0; color: var(--ink-soft); font-size: 13px; text-wrap: pretty; }
@@ -504,25 +554,39 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
 /* ---------- Smaller windows ---------- */
 
 @media (max-width: 1120px) {
-  .modes kbd, #chip .private { display: none; }
+  .modes kbd, #chip .version, #chip .private .long { display: none; }
+  #chip .short { display: inline; }
+}
+@media (max-width: 900px) {
+  .modes a { padding: 0 11px; }
+  .modes a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  #camState .long { display: none; }
+  #camState { text-transform: capitalize; }
 }
 @media (max-width: 800px) {
   :root { --gap: 10px; }
   .wordmark { padding-right: 8px; font-size: 17px; }
-  .modes a { padding: 0 11px; }
-  .modes a span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  #chip .version, #camState { display: none; }
-  #chip { gap: 8px; padding-left: 12px; }
-  #chip .fps { padding-left: 0; border-left: 0; }
+  #chip { gap: 10px; padding-left: 12px; }
+  #chip .fps, #chip .private { padding-left: 10px; }
+  #chip .fps { min-width: 0; }
   #dock { right: var(--gap); width: auto; max-height: 46dvh; }
+  /* The open panel scrolls here; it fades out at the bottom to show there is more. */
+  #dock:not(.collapsed) #dockBody {
+    padding-bottom: 30px;
+    mask-image: linear-gradient(var(--ink) calc(100% - 30px), transparent);
+  }
+  .results #testNote { left: var(--gap); top: calc(2 * var(--gap) + 54px); bottom: auto; }
 }
 
 @media (max-width: 560px) {
   .wordmark { padding: 2px 6px 0 8px; font-size: 15px; letter-spacing: 0.04em; }
-  .modes a { min-width: 40px; justify-content: center; padding: 0; }
-  #chip .fps { display: none; }
-  #chip { gap: 0; padding-left: 14px; }
-  .live { margin-right: 6px; }
+  .modes a { min-width: 44px; min-height: 44px; justify-content: center; padding: 0; }
+  #chip .fps, #chip .private { display: none; }
+  #chip { gap: 8px; min-height: 54px; }
+}
+@media (max-width: 380px) { /* the name stacks so the tabs keep their size */
+  .wordmark { width: min-content; padding: 1px 4px 0 6px; font-size: 13px; line-height: 1.05; white-space: normal; }
+  #chip { gap: 6px; padding-left: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

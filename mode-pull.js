@@ -1,9 +1,9 @@
 // Face pull: pinch your face in front of the camera and stretch it like rubber.
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
-import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=13";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=13";
-import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=13";
+import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=14";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=14";
+import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=14";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 // Real skin only stretches so far, then slips out of your fingers. The skin
@@ -431,10 +431,10 @@ function showReadings(seen) {
   if (held.length) {
     const far = Math.max(...held.map((h) => len(h.grab.d))) / (face?.width ?? 0.3);
     setReading("pullPart", held.map((h) => h.grab.part).join(" + "), "ok", "Pulling");
-    setReading("pullStretch", `${Math.round(100 * far)}%`, "", "Stretch, of face width");
+    setReading("pullStretch", `${Math.round(100 * far)}%`, "", "Of face width");
   } else {
     setReading("pullPart", "—", "", seen ? "Pinch to pull" : "Show a hand");
-    setReading("pullStretch", "0%", "", "Stretch, of face width");
+    setReading("pullStretch", "0%", "", "Of face width");
   }
   setReading("pullHands", String(seen), "", seen === 1 ? "Hand in view" : "Hands in view");
 }

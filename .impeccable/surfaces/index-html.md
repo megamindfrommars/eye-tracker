@@ -17,10 +17,10 @@ OWN-WORLD: Backlit-chart white panels (#f6f7f4) with optotype-black ink (#121314
 
 STORY: The visitor sees their own face full screen, picks an instrument from three tabs, reads the main number from across the room, and trusts that the video stays on the device.
 
-FIRST VIEWPORT: Full-bleed mirrored camera. Top left: wordmark and three tabs. Top right: camera state, frame rate, on-device note, hide button. Bottom left: the dock with the reading ladder first, then the instrument's actions and options. Before the camera starts: a dark viewport with "Turn on camera" centred.
+FIRST VIEWPORT: Full-bleed mirrored camera. Top left: wordmark and three tabs. Top right: camera state, frame rate, on-device note, hide button. Bottom left: the dock with the reading ladder first, then the instrument's actions and options; folded, it keeps the main reading. Before the camera starts: a dark viewport with the open instrument's name, one line about it, and "Turn on camera" centred; no dock.
 
 FORM: Optometry exam lane, candidate 7 of 7 (degraded roll, no challengers). seed:5ac5d41a24376a7c
 
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
-Unresolved: none recorded; the decision round was skipped because the user asked to continue without more questions.
+Unresolved: the direction came from a degraded roll (one candidate, no challengers) and the decision round was skipped because the user asked to continue without more questions, so the direction itself was never put to the user as a choice.

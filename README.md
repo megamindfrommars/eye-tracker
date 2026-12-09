@@ -24,7 +24,7 @@ Then open http://localhost:8000 in Chrome, Edge or Firefox and click **Turn on c
 | `T` | Test accuracy (Eye tracking) |
 | `Esc` | Cancel a calibration or test; bring the panels back |
 
-The panels sit at the edges so they stay off your face. The arrow in the panel's corner folds it away.
+The panels sit at the edges so they stay off your face. The arrow in the panel's corner folds it down to its main reading; in a small window it starts folded.
 
 ## Eye tracking
 

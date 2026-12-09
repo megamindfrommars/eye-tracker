@@ -6,7 +6,7 @@
   <title>Mirror Lab</title>
   <meta name="description" content="Eye tracking, face pull and body-part labelling from your webcam. Runs in the browser; video stays on your device." />
   <link rel="preload" href="fonts/optician-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="style.css?v=13" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body data-mode="eye" data-camera="off">
 
@@ -19,12 +19,13 @@
     <canvas id="overlay"></canvas>
 
     <div id="cameraOff">
-      <h1>Camera is off</h1>
+      <h1 id="offTitle">Eye tracking</h1>
+      <p id="offIntro"></p>
       <button id="btnStart" class="btn primary big">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h3.5l1.8-3h7.4l1.8 3H21v11H3z" /><circle cx="12" cy="13" r="3.6" /></svg>
         Turn on camera
       </button>
-      <p id="startNote">Video stays on this computer. Nothing is recorded or uploaded.</p>
+      <p id="startNote">Video stays on this device. Nothing is recorded or uploaded.</p>
     </div>
   </main>
 
@@ -32,6 +33,7 @@
   <div id="gaze" hidden></div>
   <div id="hand" hidden></div>
   <div id="tag" hidden></div>
+  <p id="testNote" role="status"></p>
 
   <!-- Top left: name and instruments -->
   <header id="bar" class="chrome">
@@ -42,7 +44,7 @@
         <span>Eye tracking</span><kbd>1</kbd>
       </a>
       <a href="#pull" data-mode="pull">
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="12" r="6" /><path d="M15 12h7M19 9l3 3-3 3" /></svg>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.3 9A7 7 0 1 0 14.4 16.5Q17.5 13.8 22.5 13 17.5 12.4 15.3 9z" /><path d="M6.4 10.4h.01M10.6 10.4h.01M6.6 14.2q2 1.7 4.2 0" /></svg>
         <span>Face pull</span><kbd>2</kbd>
       </a>
       <a href="#parts" data-mode="parts">
@@ -55,10 +57,10 @@
   <!-- Top right: what the camera is doing -->
   <div id="chip" class="chrome">
     <span class="live" aria-hidden="true"></span>
-    <span id="camState">Camera off</span>
-    <span class="fps"><span id="fps">0</span> fps</span>
-    <span class="private">Stays on this device</span>
-    <span class="version">v13</span>
+    <span id="camState"><span class="long">Camera </span><span id="camWord">off</span></span>
+    <span class="fps"><span id="fps">0</span> fps<span class="slow-note">, slow</span></span>
+    <span class="private"><span class="long">Stays on this device</span><span class="short">On device</span></span>
+    <span class="version">v14</span>
     <button id="btnHide" class="icon-btn" aria-label="Hide controls" title="Hide controls (H)">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></svg>
     </button>
@@ -68,7 +70,7 @@
   <aside id="dock" class="chrome" aria-labelledby="dockTitle">
     <div class="dock-head">
       <h2 id="dockTitle">Eye tracking</h2>
-      <button id="btnCollapse" class="icon-btn" aria-expanded="true" aria-controls="dockBody" aria-label="Collapse panel" title="Collapse panel">
+      <button id="btnCollapse" class="icon-btn" aria-expanded="true" aria-controls="dockBody" aria-label="Fold panel away" title="Fold panel away">
         <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
       </button>
     </div>
@@ -97,26 +99,30 @@
         </div>
         <label class="slider">Smoothing
           <input type="range" id="rngSmooth" min="0" max="0.95" step="0.05" value="0.75" />
+          <output data-unit="%"></output>
         </label>
-        <button id="btnClearMap" class="btn quiet">Clear map</button>
+        <button id="btnClearMap" class="btn quiet" disabled>Clear heatmap</button>
       </section>
 
       <!-- Face pull -->
       <section data-panel="pull">
         <dl class="ladder">
           <div class="line"><dt>Show a hand</dt><dd id="pullPart">—</dd></div>
-          <div class="line"><dt>Stretch, of face width</dt><dd id="pullStretch">0%</dd></div>
+          <div class="line"><dt>Of face width</dt><dd id="pullStretch">0%</dd></div>
           <div class="line"><dt>Face</dt><dd id="pullFace">—</dd></div>
           <div class="line"><dt>Hands in view</dt><dd id="pullHands">0</dd></div>
         </dl>
         <label class="slider">Stretch limit
           <input type="range" id="rngLimit" min="0.15" max="0.7" step="0.05" value="0.25" />
+          <output data-unit="%"></output>
         </label>
         <label class="slider">Stiffness
           <input type="range" id="rngStiff" min="30" max="400" step="10" value="140" />
+          <output></output>
         </label>
         <label class="slider">Wobble
           <input type="range" id="rngWobble" min="0" max="0.9" step="0.05" value="0.5" />
+          <output data-unit="%"></output>
         </label>
         <p class="hint">Let go and the skin springs back. Pull past the stretch limit and it slips out of your fingers. Both hands work.</p>
       </section>
@@ -130,6 +136,7 @@
         </dl>
         <label class="slider">Colour strength
           <input type="range" id="rngOpacity" min="0" max="1" step="0.05" value="0.55" />
+          <output data-unit="%"></output>
         </label>
         <ul id="legend" aria-label="Parts. Press one to show it alone."></ul>
       </section>
@@ -138,6 +145,6 @@
 
   <button id="btnShow" class="btn" hidden>Show controls <kbd>H</kbd></button>
 
-  <script type="module" src="main.js?v=13"></script>
+  <script type="module" src="main.js?v=14"></script>
 </body>
 </html>

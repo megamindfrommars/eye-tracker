@@ -17,7 +17,13 @@ colors:
 typography:
   reading:
     fontFamily: "Optician Sans, Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
-    fontSize: "36px"
+    fontSize: "40px"
+    fontWeight: 400
+    lineHeight: 1
+    letterSpacing: "0.03em"
+  reading-wide:
+    fontFamily: "Optician Sans, Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
+    fontSize: "56px"
     fontWeight: 400
     lineHeight: 1
     letterSpacing: "0.03em"
@@ -35,7 +41,7 @@ typography:
     letterSpacing: "0.03em"
   reading-4:
     fontFamily: "Optician Sans, Segoe UI Variable Text, Segoe UI, system-ui, sans-serif"
-    fontSize: "16px"
+    fontSize: "18px"
     fontWeight: 400
     lineHeight: 1
     letterSpacing: "0.03em"
@@ -160,16 +166,19 @@ A black-and-white system with the duochrome pair doing the signalling.
 
 Two voices. Optician Sans (self-hosted, SIL OFL) sets what is read from a distance: the wordmark, the readings, the name tag, the camera-off heading. It is capitals only. The platform sans sets everything operated up close: labels, buttons, status, hints.
 
-**The Ladder Rule.** A reading ladder steps down 36, 26, 20, 16 px. The most important reading is always the first line. A value that is too long shrinks to fit; it never wraps.
+**The Ladder Rule.** The most important reading is always the first line. It scales with the dock, from 40 px to 56 px (`reading` to `reading-wide`), with its label underneath and the red rule below it. The lines after it step down 26, 20, 18 px with their labels at the side. A value that is too long shrinks to fit; it never wraps.
 
-Numbers that change use tabular figures.
+Numbers set in the platform sans (frame rate, slider values, shares of the picture) use tabular figures. Optician Sans has one set of figures, so its readings are left-aligned and keep their place as they change.
 
 ## Layout
 
 - The stage (camera and drawings) is fixed and full-bleed. Chrome floats above it with a 16 px gap from the window edges (10 px under 800 px).
-- Top left: wordmark and instrument tabs. Top right: camera state. Bottom left: the dock, 336 px wide, never taller than the window minus the top bar.
-- Under 800 px the dock spans the bottom, starts collapsed, and tabs show icons only. Under 560 px the frame rate leaves the chip.
-- `H` hides all chrome; calibration and testing hide it automatically.
+- Top left: wordmark and instrument tabs. Top right: camera state. Bottom left: the dock, `clamp(336px, 22vw, 420px)` wide, never taller than the window minus the top bar.
+- Before the camera is on there is no dock: the open instrument's name and one line about it sit above the "Turn on camera" button.
+- The dock folds down to its main reading and label, never to nothing. It starts folded up to 1120 px, and folds itself while test results are on screen.
+- Up to 1120 px the key hints and the version leave, and the privacy note shortens to "On device". Up to 900 px tabs show icons only and the camera state shortens to one word. Up to 800 px the dock spans the bottom and the gap is 10 px. Up to 560 px the frame rate and privacy note leave the chip and tabs are 44 px. Up to 380 px the wordmark stacks on two lines.
+- `H` hides all chrome; calibration and testing hide it automatically and leave one line of help (the test note) in the gap between the two lowest rows of targets. With results on screen the note sits beside the folded dock.
+- Under 10 fps for three seconds the frame rate turns amber and says "slow".
 
 ## Elevation & Depth
 
@@ -183,10 +192,11 @@ Panels have a 6 px radius, controls 4 px, key hints 3 px, legend swatches 2 px. 
 
 ## Components
 
-- **Reading ladder:** a `dl` of lines; value at the left in Optician Sans, label at the right in 12 px `ink-soft`. The first line carries the red rule. Values take `ok`, `warn` or `bad` colour states.
+- **Reading ladder:** a `dl` of lines; value at the left in Optician Sans, label in 12 px `ink-soft`. The first line has its label underneath and carries the red rule; the others have their label at the right. Values take `ok`, `warn` or `bad` colour states.
 - **Tabs:** links with an icon, a label and a key hint. The current one is reversed: `chart` on `ink`.
 - **Buttons:** primary is `ink` filled; outline has a 1.5 px `ink` border; quiet is underlined text. 40 px tall.
-- **Options:** native checkboxes and range sliders with `accent-color: ink`.
+- **Options:** native checkboxes and range sliders with `accent-color: ink`. Every slider shows its value at the right.
+- **Test note:** one line of `night-text` on a `night` plate, shown only while the panels are away.
 - **Calibration target:** a white ring with a red dot; a red ring closes in while samples are collected.
 - **Name tag:** a chart-white label in Optician Sans that follows the fingertip.
 - **Icons:** authored inline SVG, 18 px, 1.8 px round stroke, `currentColor`.

@@ -2,9 +2,9 @@
 // Calibrate by following a target; a small model then maps eye features to
 // screen positions. Test accuracy measures how far off it is.
 
-import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep } from "./core.js?v=13";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=13";
-import { HAND_BONES, handPointer } from "./hand.js?v=13";
+import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=14";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=14";
+import { HAND_BONES, handPointer } from "./hand.js?v=14";
 
 // A blink is a blink score well above your normal resting score.
 // Resting scores differ per face (and rise when looking down), so it adapts.
@@ -26,6 +26,8 @@ let collector = null; // array that calibration pushes samples into
 let busy = false; // calibrating or testing
 let cancelled = false; // Esc was pressed during a run
 let showingResults = false; // test results are on screen
+let heatUsed = false; // something is drawn on the heatmap
+let dockWasFolded = false; // how the dock was before test results took over the screen
 let blinkCount = 0, wasClosed = false, blinkBase = 0.2;
 let closedFrames = 0, openFrames = 0; // counted during calibration
 let handLoading = false, pinching = false;
@@ -43,7 +45,12 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 targetEl.style.setProperty("--sample", `${SAMPLE_MS}ms`);
 sizeCanvas(heat, hctx);
-addEventListener("resize", () => sizeCanvas(heat, hctx)); // clears the map, as it no longer lines up
+addEventListener("resize", () => {
+  sizeCanvas(heat, hctx); // clears the map, as it no longer lines up
+  if (showingResults) foldDock(dockWasFolded);
+  showingResults = heatUsed = false;
+  lights();
+});
 
 // ---------- Opening and closing the instrument ----------
 
@@ -57,6 +64,7 @@ function enter() {
 }
 
 function leave() {
+  if (showingResults) clearMap(); // test results do not follow to another instrument
   active = false;
   if (busy) cancelled = true;
   gazeEl.hidden = handEl.hidden = true;
@@ -70,6 +78,8 @@ function lights() {
   document.body.classList.toggle("lights-down", down);
   document.body.classList.toggle("lights-half", active && !down && $("chkHeatmap").checked);
   document.body.classList.toggle("testing", active && busy);
+  document.body.classList.toggle("results", active && showingResults);
+  $("btnClearMap").disabled = !(heatUsed || showingResults);
 }
 
 async function loadHands() {
@@ -132,7 +142,13 @@ function trackFace(res, now) {
     const [rx, ry] = model.predict(latest.features);
     const [x, y] = smoother.update(clamp(rx, 0, innerWidth), clamp(ry, 0, innerHeight), now);
     gazeEl.style.transform = `translate(${x}px, ${y}px)`;
-    if ($("chkHeatmap").checked && !busy && !showingResults) paintHeat(x, y);
+    if ($("chkHeatmap").checked && !busy && !showingResults) {
+      paintHeat(x, y);
+      if (!heatUsed) {
+        heatUsed = true;
+        $("btnClearMap").disabled = false;
+      }
+    }
   }
 }
 
@@ -288,7 +304,8 @@ async function runTargets(points) {
   gazeEl.hidden = true;
   lights();
   targetEl.hidden = false;
-  for (const [x, y] of points) {
+  for (const [i, [x, y]] of points.entries()) {
+    testNote(`Point ${i + 1} of ${points.length}.`, "Head still, eyes on the dot. Esc cancels.");
     targetEl.classList.remove("collecting");
     targetEl.style.left = `${x}px`;
     targetEl.style.top = `${y}px`;
@@ -348,7 +365,7 @@ async function calibrate() {
   smoother.reset();
   gazeEl.hidden = !active;
   toggleButtons(true);
-  setReading("eyeError", `~${Math.round(cv)} PX`, "", "Gaze error, estimated");
+  setReading("eyeError", `${Math.round(cv)} PX`, "", "Gaze error, estimated");
   status("Calibrated. Press <b>Test accuracy</b> to measure it. Clicking while you look at the mouse pointer also teaches it.");
 }
 
@@ -373,12 +390,14 @@ async function validate() {
   const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
   const pct = (100 * mean) / Math.hypot(innerWidth, innerHeight);
   showingResults = true;
+  heatUsed = true; // the results are drawn on the same canvas
+  // The results use the whole screen, so the dock folds down to the number.
+  dockWasFolded = dockFolded();
+  foldDock(true);
   lights();
   setReading("eyeError", `${Math.round(mean)} PX`, "", `Gaze error, ${pct.toFixed(1)}% of screen`);
-  status(
-    `Average error ${Math.round(mean)} px. White rings mark where you looked; red marks where it read your gaze. ` +
-      `<b>H</b> hides the panels, <b>Esc</b> brings the camera back.`
-  );
+  testNote("White rings: where you looked. Red: where your gaze was read.", "Esc brings the camera back.");
+  status(`Average error ${Math.round(mean)} px, ${pct.toFixed(1)}% of the screen. Press <b>Test accuracy</b> to measure again.`);
 }
 
 /** Draw target, each prediction, and the average prediction for one test point. */
@@ -436,7 +455,8 @@ function toggleButtons(on) {
 /** Wipe the heatmap and any test results, and bring the camera back up. */
 function clearMap() {
   hctx.clearRect(0, 0, innerWidth, innerHeight);
-  showingResults = false;
+  if (showingResults) foldDock(dockWasFolded);
+  showingResults = heatUsed = false;
   lights();
 }
 
