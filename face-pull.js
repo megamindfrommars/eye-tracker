@@ -2,8 +2,8 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=7";
-import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace } from "./parts.js?v=7";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=8";
+import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=8";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -57,7 +57,7 @@ async function start() {
 
     setStatus("Asking for camera access…");
     video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      video: { width: { ideal: 960 }, height: { ideal: 540 }, facingMode: "user" },
       audio: false,
     });
     await video.play();
@@ -99,8 +99,10 @@ void main() {
 // Pixels only move along the pull direction, and their order never reverses,
 // so the image can't tear or fold however far you pull.
 //
-// The mask texture holds hands (red) and the face outline (green): only face
-// pixels are ever moved, so the background and hands stay exactly as they are.
+// The mask texture holds hands (red), the face outline (green) and stiff parts
+// (blue: eyes, lips, nose). Only face pixels are ever moved, so the background
+// and hands stay exactly as they are; stiff parts keep their shape, so pulling
+// a cheek doesn't drag the mouth or an eye along.
 const FRAGMENT = `
 precision highp float;
 #define N ${MAX_PULLS}
@@ -111,13 +113,13 @@ uniform float uAspect;
 uniform vec2 uGrab[N];   // where the skin was grabbed (follows the face)
 uniform vec2 uPull[N];   // how far it has been pulled
 uniform float uRadius[N]; // size of the grabbed patch
+uniform float uBack[N];   // how much skin behind the grab stretches (stops short of stiff parts)
 varying vec2 vUv;
 
 const float EASE = 0.3; // fraction of the stretch that eases in, so it has no crease
 
 // How far the pixel at (s, t) has moved along the pull, for a pull of length L.
-float tent(float s, float t, float L, float r) {
-  float back = 1.5 * r; // how much skin behind the grab point takes part in the stretch
+float tent(float s, float t, float L, float r, float back) {
   float along;
   if (s <= -back) {
     along = 0.0;
@@ -136,14 +138,16 @@ float tent(float s, float t, float L, float r) {
 void main() {
   vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
   vec2 p = vec2(img.x * uAspect, img.y);
-  vec2 src = p;
+  vec2 disp = vec2(0.0);
   for (int i = 0; i < N; i++) {
     float L = length(uPull[i]);
     if (L < 1e-5) continue;
     vec2 n = uPull[i] / L;
     vec2 q = p - uGrab[i];
-    src -= n * tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i]);
+    disp += n * tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i]);
   }
+  float stiff = texture2D(uMask, img).b;
+  vec2 src = p - disp * (1.0 - stiff); // stiff parts stay where they are
   vec2 suv = clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0);
   vec3 warped = texture2D(uVideo, suv).rgb;
   vec3 real = texture2D(uVideo, img).rgb;
@@ -179,7 +183,7 @@ function initGL() {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   uni = {};
-  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius"])
+  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius", "uBack"])
     uni[n] = gl.getUniformLocation(prog, n);
 
   const makeTex = (unit) => {
@@ -233,6 +237,28 @@ function drawMask(handList) {
     mctx.fill();
   }
 
+  if (face?.geom) {
+    const pulled = new Set(activePulls().map((g) => g.partId));
+    const k = H; // A-space -> mask pixels (x * aspect * H = x * W)
+    mctx.filter = "blur(4px)";
+    mctx.strokeStyle = mctx.fillStyle = "#00f";
+    mctx.lineJoin = "round";
+    mctx.lineWidth = face.width * 0.08 * k; // a margin around each part
+    for (const sh of stiffShapes(face.geom)) {
+      if (pulled.has(sh.part)) continue; // you're pulling it on purpose
+      mctx.beginPath();
+      if (sh.ellipse) {
+        const e = sh.ellipse;
+        mctx.ellipse(e.c[0] * k, e.c[1] * k, e.rx * k, e.ry * k, e.angle, 0, Math.PI * 2);
+      } else {
+        sh.poly.forEach(([x, y], i) => (i ? mctx.lineTo(x * k, y * k) : mctx.moveTo(x * k, y * k)));
+        mctx.closePath();
+      }
+      mctx.fill();
+      mctx.stroke();
+    }
+  }
+
   mctx.filter = "blur(2px)";
   mctx.strokeStyle = mctx.fillStyle = "#f00";
   mctx.lineCap = mctx.lineJoin = "round";
@@ -261,13 +287,23 @@ function frame(t) {
   if (video.currentTime !== lastVideoTime) {
     lastVideoTime = video.currentTime;
     detect(performance.now());
+    gl.activeTexture(gl.TEXTURE0);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
     countFps();
   }
   step(dt);
   render();
 }
 
+// Running both models on every frame is slow, so they take turns: hands (which
+// drive the pull) on 2 of every 3 frames, the face (smoothed anyway) on the third.
+let frameNo = 0;
 function detect(now) {
+  if (frameNo++ % 3 === 0 || !face) detectFace(now);
+  else detectHands(now);
+}
+
+function detectFace(now) {
   const fr = faceLm.detectForVideo(video, now);
   const lm = fr.faceLandmarks?.[0];
   if (lm) {
@@ -280,7 +316,9 @@ function detect(now) {
     face = { lm, box, width: len(sub(A(lm[FACE_EDGES[1]]), A(lm[FACE_EDGES[0]]))), geom: faceFrame(lm, aspect) };
   }
   $("faceState").textContent = lm ? "found" : face ? "hidden (using last position)" : "not found";
+}
 
+function detectHands(now) {
   const hr = handLm.detectForVideo(video, now);
   const list = hr.landmarks ?? [];
   drawMask(list);
@@ -331,7 +369,8 @@ function grab(h) {
     }
   }
   if (g.anchor === null) return; // pinching the background does nothing
-  g.part = face.geom && inFace(P, face.geom) ? PART_INFO[classifyFace(P, face.geom)].name : "face edge";
+  g.partId = face.geom && inFace(P, face.geom) ? classifyFace(P, face.geom) : null;
+  g.part = g.partId === null ? "face edge" : PART_INFO[g.partId].name;
   h.grab = g;
 }
 
@@ -372,23 +411,44 @@ function step(dt) {
   springs = springs.filter((s) => len(s.d) > 1e-4 || len(s.v) > 1e-3);
 }
 
-function render() {
+/** Held pulls and ones springing back, biggest first. */
+function activePulls() {
   const held = [...hands.values()].filter((h) => h.grab).map((h) => h.grab);
-  const pulls = [...held, ...springs].sort((a, b) => len(b.d) - len(a.d)).slice(0, MAX_PULLS);
+  return [...held, ...springs].sort((a, b) => len(b.d) - len(a.d)).slice(0, MAX_PULLS);
+}
+
+/**
+ * How much skin behind the grab point may stretch: up to 1.5 patch sizes,
+ * but stopping short of a stiff part (unless that's the part being pulled).
+ */
+function backLength(g, r) {
+  const L = len(g.d), max = 1.5 * r;
+  if (!face?.geom || L < 1e-6) return max;
+  const n = [g.d[0] / L, g.d[1] / L], step = r / 10, margin = 0.05 * face.width;
+  for (let k = 1; k * step <= max + margin; k++) {
+    const q = [g.g[0] - n[0] * k * step, g.g[1] - n[1] * k * step];
+    const part = stiffPartAt(q, face.geom);
+    if (part !== null && part !== g.partId) return Math.max(0.25 * r, k * step - margin);
+  }
+  return max;
+}
+
+function render() {
+  const pulls = activePulls();
   const grabAt = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
-  const radius = new Float32Array(MAX_PULLS).fill(1);
+  const radius = new Float32Array(MAX_PULLS).fill(1), back = new Float32Array(MAX_PULLS).fill(1);
   const r = 0.3 * (face?.width ?? 0.3); // size of the grabbed patch of skin
   pulls.forEach((g, i) => {
     grabAt.set(g.g, i * 2);
     pull.set(g.d, i * 2);
     radius[i] = r;
+    back[i] = backLength(g, r);
   });
   gl.uniform2fv(uni.uGrab, grabAt);
   gl.uniform2fv(uni.uPull, pull);
   gl.uniform1fv(uni.uRadius, radius);
+  gl.uniform1fv(uni.uBack, back);
 
-  gl.activeTexture(gl.TEXTURE0);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
 

@@ -86,10 +86,14 @@ export function faceFrame(lm, aspect) {
     const q = sub(p, mid);
     return [dot(q, ex) / D, dot(q, ey) / D];
   };
+  const toA = (u, vv) => [mid[0] + (ex[0] * u + ey[0] * vv) * D, mid[1] + (ex[1] * u + ey[1] * vv) * D];
   const v = (i) => uv(P(i))[1];
   const oval = FACE_OVAL.map(P);
   return {
     uv,
+    toA,
+    D,
+    angle: Math.atan2(ex[1], ex[0]),
     oval,
     ovalBox: bbox(oval),
     lips: LIPS.map(P),
@@ -125,6 +129,33 @@ export function classifyFace(p, g) {
   if (v >= g.vNoseBase && v < g.vLipTop + 0.05 && Math.abs(u) < 0.4) return PART.MOUTH; // above the lips
   if (v > g.vLipBottom && Math.abs(u) < 0.55) return PART.CHIN;
   return u > 0 ? PART.LEFT_CHEEK : PART.RIGHT_CHEEK;
+}
+
+// Parts that should keep their shape when the skin around them is pulled.
+export const STIFF_PARTS = [PART.EYES, PART.MOUTH, PART.NOSE];
+// Stiff eye area: the eye plus its lids, a bit bigger than the "Eyes" label.
+const EYE_RX = 0.32, EYE_RY = 0.21; // ellipse radii, in eye distances
+const noseHalfWidth = (v, g) => 0.07 + 0.22 * ((v - g.vBridge) / (g.vNoseBase - g.vBridge || 1));
+
+/** Is p on a stiff part (eyes, lips, nose)? Returns that part's id, or null. */
+export function stiffPartAt(p, g) {
+  const [u, v] = g.uv(p);
+  if (((Math.abs(u) - 0.5) / EYE_RX) ** 2 + (v / EYE_RY) ** 2 < 1) return PART.EYES;
+  if (inPoly(p, g.lips)) return PART.MOUTH;
+  if (v >= g.vBridge && v < g.vNoseBase + 0.03 && Math.abs(u) < noseHalfWidth(v, g)) return PART.NOSE;
+  return null;
+}
+
+/** Shapes of the stiff parts in A-space, for drawing: { part, ellipse } or { part, poly }. */
+export function stiffShapes(g) {
+  const vb = g.vNoseBase + 0.03;
+  return [
+    { part: PART.EYES, ellipse: { c: g.toA(-0.5, 0), rx: EYE_RX * g.D, ry: EYE_RY * g.D, angle: g.angle } },
+    { part: PART.EYES, ellipse: { c: g.toA(0.5, 0), rx: EYE_RX * g.D, ry: EYE_RY * g.D, angle: g.angle } },
+    { part: PART.MOUTH, poly: g.lips },
+    { part: PART.NOSE, poly: [g.toA(-0.07, g.vBridge), g.toA(0.07, g.vBridge),
+      g.toA(noseHalfWidth(vb, g), vb), g.toA(-noseHalfWidth(vb, g), vb)] },
+  ];
 }
 
 /** Label for a pixel outside the face outline, from the segmenter's class. */

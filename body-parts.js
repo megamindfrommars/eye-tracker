@@ -1,8 +1,8 @@
 // Body Parts: colour each part of you live (nose, cheeks, ears, hair, neck, hands…).
 
 import { FaceLandmarker, HandLandmarker, ImageSegmenter, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES } from "./hand.js?v=7";
-import { PART, PART_INFO, faceFrame, labelImage } from "./parts.js?v=7";
+import { HAND_BONES } from "./hand.js?v=8";
+import { PART, PART_INFO, faceFrame, labelImage } from "./parts.js?v=8";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const MODELS = "https://storage.googleapis.com/mediapipe-models";
