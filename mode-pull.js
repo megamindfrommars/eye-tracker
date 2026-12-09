@@ -1,9 +1,9 @@
 // Face pull: pinch your face in front of the camera and stretch it like rubber.
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
-import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=16";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=16";
-import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=16";
+import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=17";
+import { HAND_BONES, THUMB_TIP, INDEX_TIP, isPinching, pinchPoint } from "./hand.js?v=17";
+import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=17";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 // Real skin only stretches so far, then slips out of your fingers. The skin
@@ -14,8 +14,16 @@ const MAX_RATIO = 2.5;
 // The nose is gristle, not loose skin. Its lower half keeps its shape and
 // moves with the fingers; it goes less far than a cheek before it slips.
 const NOSE_LIMIT = 0.4; // fraction of the stretch limit
-const NOSE_RATIO = 1.2; // at most this many times the skin behind it
+const NOSE_RATIO = 0.5; // at most this fraction of the skin behind it, which stretches
+const NOSE_SHEAR = 0.6; // and this fraction of the skin to either side, which leans over
 const NOSE_SQUEEZE = 0.6; // and this fraction of the way to whatever is ahead (the lips, an eye)
+const NOSE_SLIDE = 0.2; // at its limit it holds while the fingers slide this much further (face-widths), then slips
+const NOSE_LIFT = 0.12; // how far up the bridge the stiff part can reach, in eye distances
+// Fingers cannot close on a nose, so resting them on either side of it takes hold of it.
+const NOSE_HOLD_MS = 120; // how long they must rest there
+const NOSE_HOLD_GAP = 0.35; // how much wider than the nose the fingertips may be, in eye distances
+const NOSE_LET_GO = 0.45; // opening the fingers this much (eye distances) lets go again
+const FINGER_WIDTH = 0.24; // width of a finger, as a fraction of the hand's size
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const PATCH = 0.34; // size of the patch of skin a pinch moves, in face-widths
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
@@ -31,7 +39,8 @@ let lastT = 0;
 // Positions use "A-space": x scaled by the image aspect ratio, y from 0 (top) to 1,
 // so distances are the same horizontally and vertically.
 let face = null; // { lm, box, width }
-const hands = new Map(); // id -> { p, pinched, grab, seen }
+const hands = new Map(); // id -> { p, pinched, grab, seen, hold, onNoseSince }
+let fakeHands = null; // hand landmarks supplied by a test instead of the camera
 let springs = []; // released grabs bouncing back
 
 const A = (pt) => [pt.x * aspect, pt.y];
@@ -58,7 +67,7 @@ async function enter() {
     }
     resize();
     ready = true;
-    status("Pinch your cheek or your nose with thumb and index finger, then pull.");
+    status("Pinch your cheek, or hold your nose between thumb and index finger, then pull.");
   } catch (err) {
     console.error(err);
     status(`Face pull could not start: ${err.message}. Check your connection, then open this instrument again.`);
@@ -100,9 +109,10 @@ void main() {
 // a cheek doesn't drag the mouth or an eye along.
 //
 // A pinch on the nose works differently, because a nose is not loose skin:
-// the ball of the nose (tip and wings) moves in one piece with the fingers.
-// The bridge bends from between the eyes, where it is fixed, and the nostrils
-// stretch, because they stay attached to the lip.
+// the tip of the nose moves in one piece with the fingers. The bridge bends
+// from between the eyes, where it is fixed, and the nostrils lean and
+// stretch, because they stay attached to the lip. How far it goes is capped
+// by how much the skin around it would have to stretch, lean or bunch up.
 const FRAGMENT = `
 precision highp float;
 #define N ${MAX_PULLS}
@@ -167,10 +177,13 @@ float nose(vec2 q, float L, vec3 e, float behind, float front, vec2 side, out fl
   return L * ease(clamp(1.0 - rho * (1.0 - 1.0 / f) / reach, 0.0, 1.0));
 }
 
+float gNose; // set by skinMove: how much of a nose pull reaches p (1 on the nose itself)
+
 // How the skin at p has moved (xy) and how far it is lifted off the face (z).
 // Stiff parts (eyes, lips, nose) stay where they are.
 vec3 skinMove(vec2 p) {
   vec3 m = vec3(0.0);
+  gNose = 0.0;
   float stiff = texture2D(uMask, vec2(p.x / uAspect, p.y)).b;
   for (int i = 0; i < N; i++) {
     float L = length(uPull[i]);
@@ -183,12 +196,21 @@ vec3 skinMove(vec2 p) {
       float a = nose(vec2(s - L, t), L, uShape[i], uBack[i], uFront[i], uSide[i], rigid);
       // Only the lips and eyes themselves hold still for a nose, not the skin around them.
       m += vec3(n * a, 0.4 * a) * (1.0 - smoothstep(0.15, 0.85, stiff) * (1.0 - rigid));
+      gNose = max(gNose, max(rigid, a / L));
     } else {
       float a = tent(s, t, L, uRadius[i], uBack[i], uFront[i]);
       m += vec3(n * a, abs(a)) * (1.0 - stiff);
     }
   }
   return m;
+}
+
+// The mask's red holds the hand twice: the first half is the hand with a margin
+// around it, the second half the fingers alone. Skin stops at the margin. A
+// pulled nose, and the skin that moves with it, shows right up to the fingers:
+// the margin would hide most of a nose and leave a seam around them.
+float handAt(float red, float nose) {
+  return mix(clamp(2.0 * red, 0.0, 1.0), clamp(2.0 * red - 1.0, 0.0, 1.0), nose);
 }
 
 const float SHADE = 0.2;   // how much lighter or darker the slopes of lifted skin get (light from above)
@@ -198,11 +220,12 @@ void main() {
   vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
   vec2 p = vec2(img.x * uAspect, img.y);
   vec3 m0 = skinMove(p);
+  float nose = gNose;
   vec2 suv = clamp(vec2((p.x - m0.x) / uAspect, p.y - m0.y), 0.0, 1.0);
   vec3 warped = texture2D(uVideo, suv).rgb;
   vec3 real = texture2D(uVideo, img).rgb;
   vec4 mSrc = texture2D(uMask, suv);
-  float skin = mSrc.g * (1.0 - mSrc.r); // fetched pixel is face, not hand
+  float skin = mSrc.g * (1.0 - handAt(mSrc.r, nose)); // fetched pixel is face, not hand
 
   if (m0.z > 1e-4) {
     // Shading: the lifted skin is a raised fold, lit from above. The side of
@@ -225,7 +248,7 @@ void main() {
   float flapAbove = smoothstep(0.0, 0.06, ma.z) * texture2D(uMask, clamp(aSrc, 0.0, 1.0)).g;
   col *= 1.0 - 0.25 * flapAbove * (1.0 - smoothstep(0.0, 0.03, m0.z));
 
-  float hand = texture2D(uMask, img).r;
+  float hand = handAt(texture2D(uMask, img).r, nose);
   gl_FragColor = vec4(mix(col, real, hand), 1.0);
 }`;
 
@@ -336,22 +359,26 @@ function drawMask(handList) {
     }
   }
 
+  // The hand goes in twice, half red each time: once with a margin around it
+  // (so no finger is ever dragged along with the skin), once at its own width.
   mctx.filter = "blur(3px)";
-  mctx.strokeStyle = mctx.fillStyle = "#f00";
   mctx.lineCap = mctx.lineJoin = "round";
   for (const lm of handList) {
     const P = (i) => [lm[i].x * W, lm[i].y * H];
     const size = Math.hypot(P(0)[0] - P(9)[0], P(0)[1] - P(9)[1]);
-    mctx.lineWidth = size * 0.32;
-    mctx.beginPath();
-    for (const [a, b] of HAND_BONES) {
-      mctx.moveTo(...P(a));
-      mctx.lineTo(...P(b));
+    for (const [colour, width] of [["#800000", 0.32], ["#7f0000", FINGER_WIDTH]]) {
+      mctx.strokeStyle = mctx.fillStyle = colour;
+      mctx.lineWidth = size * width;
+      mctx.beginPath();
+      for (const [a, b] of HAND_BONES) {
+        mctx.moveTo(...P(a));
+        mctx.lineTo(...P(b));
+      }
+      mctx.stroke();
+      mctx.beginPath(); // palm
+      [0, 1, 2, 5, 9, 13, 17].forEach((i, k) => (k ? mctx.lineTo(...P(i)) : mctx.moveTo(...P(i))));
+      mctx.fill();
     }
-    mctx.stroke();
-    mctx.beginPath(); // palm
-    [0, 1, 2, 5, 9, 13, 17].forEach((i, k) => (k ? mctx.lineTo(...P(i)) : mctx.moveTo(...P(i))));
-    mctx.fill();
   }
 }
 
@@ -396,14 +423,14 @@ function detectFace(now) {
 
 function detectHands(now) {
   const hr = detect("hands", now);
-  const list = hr?.landmarks ?? [];
+  const list = fakeHands ?? hr?.landmarks ?? [];
   drawMask(list);
   gl.activeTexture(gl.TEXTURE1);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask);
 
   const used = new Set();
   list.forEach((hl, i) => {
-    let id = hr.handednesses?.[i]?.[0]?.categoryName ?? "hand";
+    let id = (fakeHands ? null : hr.handednesses?.[i]?.[0]?.categoryName) ?? "hand";
     if (used.has(id)) id += i;
     used.add(id);
     let h = hands.get(id);
@@ -412,8 +439,31 @@ function detectHands(now) {
     const pp = A(pinchPoint(hl));
     h.p = h.p ? [h.p[0] + 0.6 * (pp[0] - h.p[0]), h.p[1] + 0.6 * (pp[1] - h.p[1])] : pp;
     const was = h.pinched;
-    h.pinched = isPinching(hl, was);
-    if (h.pinched && !was) grab(h);
+    if (h.hold) {
+      // Holding the nose: the fingers cannot close on it, so opening them lets go.
+      const gap = len(sub(A(hl[THUMB_TIP]), A(hl[INDEX_TIP]))) / h.hold.D;
+      h.hold.least = Math.min(h.hold.least, gap);
+      if (!h.grab) {
+        // The nose slipped away, so the hold is over. Fingers that closed as
+        // it went have not pinched anything new.
+        h.hold = null;
+        h.pinched = isPinching(hl, false);
+      } else {
+        if (gap > h.hold.least + NOSE_LET_GO) h.hold = null;
+        h.pinched = !!h.hold;
+      }
+    } else {
+      h.pinched = isPinching(hl, was);
+      const gap = !h.pinched && noseHeld(hl, h, now);
+      if (gap) {
+        h.pinched = true;
+        h.hold = { D: face.geom.D, least: gap / face.geom.D };
+      }
+    }
+    if (h.pinched && !was) {
+      grab(h, !!h.hold);
+      if (!h.grab) h.hold = null; // nothing there to hold
+    }
     if (!h.pinched && was) release(h);
   });
   for (const [id, h] of hands)
@@ -439,8 +489,33 @@ function showReadings(seen) {
   setReading("pullHands", String(seen), "", seen === 1 ? "Hand in view" : "Hands in view");
 }
 
-/** Start holding the skin under the pinch. It's attached to the nearest face point. */
-function grab(h) {
+/**
+ * A nose cannot be pinched shut, so resting thumb and index finger on either
+ * side of it takes hold of it. Returns the gap between the fingertips once
+ * they have rested there for NOSE_HOLD_MS, otherwise 0.
+ */
+function noseHeld(hl, h, now) {
+  const g = face?.geom;
+  if (g) {
+    const a = A(hl[THUMB_TIP]), b = A(hl[INDEX_TIP]), gap = len(sub(a, b));
+    const [u, v] = g.uv([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]); // the point between the fingertips
+    if (
+      Math.abs(u) < 0.6 * g.noseHalf && v > g.vBridge + 0.1 && v < g.vNoseTip + 0.25 &&
+      gap < (2 * g.noseHalf + NOSE_HOLD_GAP) * g.D
+    ) {
+      h.onNoseSince ??= now;
+      return now - h.onNoseSince >= NOSE_HOLD_MS ? gap : 0;
+    }
+  }
+  h.onNoseSince = null;
+  return 0;
+}
+
+/**
+ * Start holding the skin under the pinch. It's attached to the nearest face point.
+ * holdsNose: the fingers are around the nose rather than pinched together.
+ */
+function grab(h, holdsNose = false) {
   if (!face) return;
   let P = h.p;
   const pad = face.width * 0.1, b = face.box;
@@ -465,11 +540,11 @@ function grab(h) {
   }
   g.off = sub(P, A(face.lm[g.anchor]));
   g.partId = face.geom && inFace(P, face.geom) ? classifyFace(P, face.geom) : null;
-  if (face.geom && onNose(P, face.geom)) {
-    // A pinch on the lower nose takes hold of the ball of the nose. If the
-    // fingers are a little up the bridge, that part comes along in one piece too.
+  if (face.geom && (holdsNose || g.partId === PART.NOSE || onNose(P, face.geom))) {
+    // Anywhere on the nose takes hold of the ball of the nose. If the fingers
+    // are a little up the bridge, that part comes along in one piece too.
     const b = noseBlock(face.geom);
-    g.nose = { lift: Math.max(0, b.v - b.rv - face.geom.uv(P)[1] + 0.03) };
+    g.nose = { lift: Math.min(NOSE_LIFT, Math.max(0, b.v - b.rv - face.geom.uv(P)[1] + 0.03)) };
     g.partId = PART.NOSE;
   }
   g.part = g.partId === null ? "face" : PART_INFO[g.partId].name;
@@ -497,9 +572,17 @@ function step(dt) {
 
   for (const h of hands.values()) {
     if (!h.grab) continue;
-    follow(h.grab);
-    h.grab.d = sub(h.p, h.grab.g);
-    if (len(h.grab.d) > stretchLimit(h.grab, fw)) release(h); // pulled too far: it slips
+    const g = h.grab;
+    follow(g);
+    g.d = sub(h.p, g.g);
+    const far = len(g.d), limit = stretchLimit(g, fw);
+    if (g.nose && far > 1e-6) {
+      // A nose gives a little and then holds while the fingers slide on along
+      // it. Once they are NOSE_SLIDE past its limit, it slips out of them.
+      const k = (limit * Math.tanh(far / limit)) / far;
+      g.d = [g.d[0] * k, g.d[1] * k];
+      if (far > limit + NOSE_SLIDE * fw) release(h);
+    } else if (far > limit) release(h); // pulled too far: it slips
   }
 
   const n = 4, sdt = dt / n;
@@ -554,11 +637,12 @@ function reach(g, r) {
  * The shape of a nose pull, for the shader, and how far it can go.
  *  - centre, ell: the ball of the nose as an ellipse, in coordinates along
  *    and across the pull.
- *  - slack: how much skin there is behind the nose to stretch, before an
- *    eye, the lips, the edge of the face, or the top of the bridge, where
- *    the nose is fixed. behind: how long that skin is now.
+ *  - slack: how much skin there is behind the nose to stretch, before the
+ *    lips, the edge of the face, or the top of the bridge, where the nose is
+ *    fixed. behind: how long that skin is now.
  *  - front: how much skin ahead bunches up against the nose.
- *  - side: how far the move reaches to either side of the nose.
+ *  - side: how far the move reaches to either side of the nose, measured the
+ *    same way.
  *  - room: how far ahead the nose has before an eye, the lips, the top of
  *    the bridge or the edge of the face.
  */
@@ -573,7 +657,8 @@ function noseShape(g) {
   const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
   const nu = dot(n, ex) / ru, nv = dot(n, ey) / rv, mu = dot(m, ex) / ru, mv = dot(m, ey) / rv;
   const ell = [nu * nu + nv * nv, nu * mu + nv * mv, mu * mu + mv * mv];
-  const halfLength = Math.sqrt(ell[2]) * ru * rv, halfWidth = Math.sqrt(ell[0]) * ru * rv;
+  // How far the nose's outline is from its middle, along and across the pull.
+  const halfLength = 1 / Math.sqrt(ell[0]), halfWidth = 1 / Math.sqrt(ell[2]);
 
   const other = (q) => {
     const part = stiffPartAt(q, geom);
@@ -586,12 +671,17 @@ function noseShape(g) {
     return max;
   };
   const fixed = (q) => other(q) || !inFace(q, geom) || aboveNose(q, geom);
+  // The skin that stretches is held at the lips, the top of the bridge and the
+  // edge of the face. An eye does not hold it: the skin under an eye gives, and
+  // the eye itself is kept still in the picture anyway.
+  const lips = (q) => stiffPartAt(q, geom) === PART.MOUTH;
+  const anchored = (q) => lips(q) || !inFace(q, geom) || aboveNose(q, geom);
   const least = 0.03 * fw;
-  // The skin right next to an eye or the lips is held by them, so it does not count.
-  const reach = until([-n[0], -n[1]], halfLength + 0.35 * fw, fixed);
-  const held = other([C[0] - n[0] * reach, C[1] - n[1] * reach]) ? 0.04 * fw : inc;
+  // The skin right next to the lips is held by them, so it does not count.
+  const reach = until([-n[0], -n[1]], halfLength + 0.35 * fw, anchored);
+  const held = lips([C[0] - n[0] * reach, C[1] - n[1] * reach]) ? 0.04 * fw : inc;
   const slack = Math.max(least, reach - held - halfLength);
-  const side = [[-m[0], -m[1]], m].map((dir) => Math.max(least, until(dir, halfWidth + 0.3 * fw, fixed) - halfWidth));
+  const side = [[-m[0], -m[1]], m].map((dir) => Math.max(least, until(dir, halfWidth + 0.3 * fw, anchored) - halfWidth));
 
   // Move the nose forward step by step until its leading edge hits something.
   const edge = [-60, -30, 0, 30, 60].map((deg) => {
@@ -617,8 +707,20 @@ function noseShape(g) {
 function stretchLimit(g, fw) {
   const max = +$("rngLimit").value * fw;
   if (g.nose) {
-    const ns = noseShape(g);
-    return ns ? Math.min(NOSE_LIMIT * max, NOSE_SQUEEZE * ns.room, NOSE_RATIO * ns.slack) : max;
+    // Worked out for straight across and straight up or down the face, then
+    // blended, so a slanted pull goes about as far as the two it lies between.
+    const L = len(g.d), a = face?.geom?.angle;
+    if (a === undefined || L < 1e-6) return max;
+    const ex = [Math.cos(a), Math.sin(a)], ey = [-ex[1], ex[0]];
+    const most = (d) => {
+      const ns = noseShape({ ...g, d });
+      return Math.min(NOSE_LIMIT * max, NOSE_SQUEEZE * ns.room, NOSE_RATIO * ns.slack, NOSE_SHEAR * Math.min(...ns.side));
+    };
+    const along = (axis) => {
+      const part = (g.d[0] * axis[0] + g.d[1] * axis[1]) / L, way = part < 0 ? -L : L;
+      return part / most([axis[0] * way, axis[1] * way]);
+    };
+    return Math.min(most(g.d), 1 / Math.hypot(along(ex), along(ey)));
   }
   return Math.min(max, MAX_RATIO * reach(g, PATCH * fw).back);
 }
@@ -681,15 +783,18 @@ window.facePullTest = {
     release(hands.get("test"));
     hands.delete("test");
   },
+  /** Feed hand landmarks (camera coordinates 0..1) through the real detection path; null goes back to the camera. */
+  hands: (list) => (fakeHands = list),
+  held: () => [...hands.values()].map((h) => ({ pinched: h.pinched, hold: !!h.hold, part: h.grab?.part ?? null, d: h.grab ? len(h.grab.d) : 0 })),
   faceWidth: () => face?.width,
   face: () => face,
-  noseShape,
+  noseShape: () => [...hands.values()].filter((h) => h.grab?.nose).map((h) => noseShape(h.grab)),
 };
 
 export default {
   id: "pull",
   title: "Face pull",
-  intro: "Pinch your cheek or your nose in front of the camera and pull: it stretches with your fingers.",
+  intro: "Pinch your cheek or hold your nose in front of the camera and pull: it stretches with your fingers.",
   enter,
   leave,
   frame,

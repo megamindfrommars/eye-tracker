@@ -9,7 +9,8 @@ export const HAND_BONES = [
   [13, 17], [17, 18], [18, 19], [19, 20], [0, 17], // little finger + palm
 ];
 
-const WRIST = 0, THUMB_TIP = 4, INDEX_TIP = 8, MIDDLE_BASE = 9;
+export const THUMB_TIP = 4, INDEX_TIP = 8;
+const WRIST = 0, MIDDLE_BASE = 9;
 
 // Only the middle part of the camera image maps to the screen,
 // so you can reach the screen edges without your hand leaving the frame.

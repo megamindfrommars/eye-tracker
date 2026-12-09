@@ -1,10 +1,10 @@
 // Mirror Lab shell: one camera, three instruments, one menu.
 // Switching instruments never restarts the camera or loses a calibration.
 
-import { $, cam, video, startCamera, loadModel, nextFrame, say, showStatusOf, refit, clearOverlay, foldDock, dockFolded } from "./core.js?v=16";
-import eye from "./mode-eye.js?v=16";
-import pull from "./mode-pull.js?v=16";
-import parts from "./mode-parts.js?v=16";
+import { $, cam, video, startCamera, loadModel, nextFrame, say, showStatusOf, refit, clearOverlay, foldDock, dockFolded } from "./core.js?v=17";
+import eye from "./mode-eye.js?v=17";
+import pull from "./mode-pull.js?v=17";
+import parts from "./mode-parts.js?v=17";
 
 const MODES = { eye, pull, parts };
 const body = document.body;
