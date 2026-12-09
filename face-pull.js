@@ -2,8 +2,8 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=10";
-import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=10";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=11";
+import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=11";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -12,13 +12,13 @@ const HAND_MODEL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
-// Real skin only stretches so far. Up to STRETCH face-widths it follows the
-// fingers exactly; beyond that it resists and lags behind, never passing
-// MAX_STRETCH; once the fingers are SLIP away from where they grabbed, it slips out.
-const STRETCH = 0.16;
-const MAX_STRETCH = 0.26;
-const SLIP = 0.38;
+// Real skin only stretches so far, then slips out of your fingers. The skin
+// always stays between the fingers until it does. The limit is a slider, in
+// face-widths, and it is lower where there is little loose skin to stretch
+// (next to an eye, the nose or the lips): at most MAX_RATIO times that skin.
+const MAX_RATIO = 2.5;
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
+const PATCH = 0.34; // size of the patch of skin a pinch moves, in face-widths
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
 
 const $ = (id) => document.getElementById(id);
@@ -118,13 +118,14 @@ uniform float uAspect;
 uniform vec2 uGrab[N];   // where the skin was grabbed (follows the face)
 uniform vec2 uPull[N];   // how far it has been pulled
 uniform float uRadius[N]; // size of the grabbed patch
-uniform float uBack[N];   // how much skin behind the grab stretches (stops short of stiff parts)
+uniform float uBack[N];   // how much skin behind the grab stretches (stops short of stiff parts and the face edge)
+uniform float uFront[N];  // how much skin ahead of the fingers bunches up (the rest of the face, up to its edge)
 varying vec2 vUv;
 
 const float EASE = 0.3; // fraction of the stretch that eases in, so it has no crease
 
 // How far the pixel at (s, t) has moved along the pull, for a pull of length L.
-float tent(float s, float t, float L, float r, float back) {
+float tent(float s, float t, float L, float r, float back, float front) {
   float along;
   if (s <= -back) {
     along = 0.0;
@@ -133,11 +134,17 @@ float tent(float s, float t, float L, float r, float back) {
     float h = x < EASE ? x * x / (2.0 * EASE) : x - EASE / 2.0;
     along = L * h / (1.0 - EASE / 2.0);
   } else {
-    float e = (s - L) / r;
+    // Skin ahead of the fingers bunches up. Pulled off the edge of the face,
+    // there is little skin ahead, so the tent peaks right at the fingertips.
+    float e = (s - L) / front;
     along = L * exp(-e * e);
   }
-  float w = r * (1.0 - 0.4 * clamp(s / L, 0.0, 1.0)); // narrower toward the fingers
-  return along * exp(-t * t / (w * w));
+  // Across the pull it is a tent: wide and rounded where it leaves the face,
+  // narrowing to a sharp ridge at the fingers.
+  float u = clamp(s / L, 0.0, 1.0);
+  float w = r * (1.0 - 0.55 * u);
+  float soft = w * (1.0 - 0.85 * u);
+  return along * exp(-2.0 * (sqrt(t * t + soft * soft) - soft) / w);
 }
 
 // How the skin at p has moved (xy) and how far it is lifted off the face (z).
@@ -149,14 +156,13 @@ vec3 skinMove(vec2 p) {
     if (L < 1e-5) continue;
     vec2 n = uPull[i] / L;
     vec2 q = p - uGrab[i];
-    float a = tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i]);
+    float a = tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i], uFront[i]);
     m += vec3(n * a, abs(a));
   }
   return m * (1.0 - texture2D(uMask, vec2(p.x / uAspect, p.y)).b);
 }
 
-const vec3 LIGHT = vec3(0.0, -0.45, 0.89); // from above and in front (image y points down)
-const float LIFT = 1.3;    // how strongly lifted skin tilts toward or away from the light
+const float SHADE = 0.2;   // how much lighter or darker the slopes of lifted skin get (light from above)
 const float SHADOW = 0.03; // how far below a lifted flap its shadow falls
 
 void main() {
@@ -170,18 +176,16 @@ void main() {
   float skin = mSrc.g * (1.0 - mSrc.r); // fetched pixel is face, not hand
 
   if (m0.z > 1e-4) {
-    // Shading: the lifted skin is a raised fold. Its slope comes from how fast
-    // the lift changes; slopes facing the light get brighter, others darker.
+    // Shading: the lifted skin is a raised fold, lit from above. The side of
+    // the fold that faces up gets a little lighter, the side facing down darker.
     float e = 0.004;
     vec3 mx = skinMove(p + vec2(e, 0.0)), my = skinMove(p + vec2(0.0, e));
-    vec3 nrm = normalize(vec3(-(mx.z - m0.z) / e * LIFT, -(my.z - m0.z) / e * LIFT, 1.0));
-    float shade = clamp(dot(nrm, LIGHT) / LIGHT.z, 0.55, 1.35);
-    float spec = pow(max(dot(reflect(-LIGHT, nrm), vec3(0.0, 0.0, 1.0)), 0.0), 24.0);
+    vec2 slope = vec2(mx.z - m0.z, my.z - m0.z) / e;
+    warped *= 1.0 + SHADE * slope.y / sqrt(1.0 + dot(slope, slope));
     // Stretch: how much the skin's area has grown. Stretched skin goes paler.
     vec2 jx = vec2(1.0, 0.0) - (mx.xy - m0.xy) / e, jy = vec2(0.0, 1.0) - (my.xy - m0.xy) / e;
-    float thin = clamp(1.0 - (jx.x * jy.y - jx.y * jy.x), 0.0, 1.0);
-    warped = warped * shade + spec * 0.1;
-    warped = mix(warped, warped * vec3(1.05, 0.98, 0.96) + 0.06, thin * 0.5);
+    float thin = clamp(1.0 - (jx.x * jy.y - jx.y * jy.x), 0.0, 0.6);
+    warped = mix(warped, warped * vec3(1.05, 0.98, 0.96) + 0.05, thin * 0.4);
   }
   vec3 col = mix(real, warped, skin);
 
@@ -190,7 +194,7 @@ void main() {
   vec3 ma = skinMove(above);
   vec2 aSrc = vec2((above.x - ma.x) / uAspect, above.y - ma.y);
   float flapAbove = smoothstep(0.0, 0.06, ma.z) * texture2D(uMask, clamp(aSrc, 0.0, 1.0)).g;
-  col *= 1.0 - 0.35 * flapAbove * (1.0 - smoothstep(0.0, 0.03, m0.z));
+  col *= 1.0 - 0.25 * flapAbove * (1.0 - smoothstep(0.0, 0.03, m0.z));
 
   float hand = texture2D(uMask, img).r;
   gl_FragColor = vec4(mix(col, real, hand), 1.0);
@@ -221,7 +225,7 @@ function initGL() {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   uni = {};
-  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius", "uBack"])
+  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius", "uBack", "uFront"])
     uni[n] = gl.getUniformLocation(prog, n);
 
   const makeTex = (unit) => {
@@ -398,46 +402,42 @@ function detectHands(now) {
 
 /** Start holding the skin under the pinch. It's attached to the nearest face point. */
 function grab(h) {
-  const P = h.p;
-  const g = { anchor: null, off: [0, 0], g: [...P], d: [0, 0], v: [0, 0] };
-  if (face) {
-    const pad = face.width * 0.1, b = face.box;
-    if (P[0] > b.x0 - pad && P[0] < b.x1 + pad && P[1] > b.y0 - pad && P[1] < b.y1 + pad) {
-      let best = Infinity;
-      for (let i = 0; i < 468; i++) {
-        const q = A(face.lm[i]);
-        const d2 = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2;
-        if (d2 < best) [best, g.anchor] = [d2, i];
-      }
-      g.off = sub(P, A(face.lm[g.anchor]));
+  if (!face) return;
+  let P = h.p;
+  const pad = face.width * 0.1, b = face.box;
+  if (P[0] < b.x0 - pad || P[0] > b.x1 + pad || P[1] < b.y0 - pad || P[1] > b.y1 + pad) return; // pinching the background does nothing
+  if (face.geom && !inFace(P, face.geom)) {
+    // A pinch just off the edge of the face takes hold of the edge.
+    const c = face.geom.toA(0, 0.9); // middle of the face
+    let q = null;
+    for (let k = 1; k <= 20 && !q; k++) {
+      const t = [P[0] + ((c[0] - P[0]) * k) / 20, P[1] + ((c[1] - P[1]) * k) / 20];
+      if (inFace(t, face.geom)) q = t;
     }
+    if (!q || len(sub(q, P)) > 1.5 * pad) return;
+    P = q;
   }
-  if (g.anchor === null) return; // pinching the background does nothing
+  const g = { anchor: 0, off: [0, 0], g: [...P], d: [0, 0], v: [0, 0] };
+  let best = Infinity;
+  for (let i = 0; i < 468; i++) {
+    const q = A(face.lm[i]);
+    const d2 = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2;
+    if (d2 < best) [best, g.anchor] = [d2, i];
+  }
+  g.off = sub(P, A(face.lm[g.anchor]));
   g.partId = face.geom && inFace(P, face.geom) ? classifyFace(P, face.geom) : null;
-  g.part = g.partId === null ? "face edge" : PART_INFO[g.partId].name;
+  g.part = g.partId === null ? "face" : PART_INFO[g.partId].name;
   h.grab = g;
 }
 
 function release(h) {
-  if (h.grab) {
-    h.grab.d = stretched(h.grab.d); // spring back from where the skin is, not the fingers
-    springs.push(h.grab);
-  }
+  if (h.grab) springs.push(h.grab);
   h.grab = null;
-}
-
-/** Where the skin actually is for a pull of d: it follows the fingers, then resists. */
-function stretched(d) {
-  const fw = face?.width ?? 0.3;
-  const L = len(d), a = STRETCH * fw, b = MAX_STRETCH * fw;
-  if (L <= a) return d;
-  const k = (a + (b - a) * Math.tanh((L - a) / (b - a))) / L;
-  return [d[0] * k, d[1] * k];
 }
 
 /** Keep a grab point stuck to the face as the head moves. */
 function follow(g) {
-  if (g.anchor === null || !face) return;
+  if (!face) return;
   const target = add(A(face.lm[g.anchor]), g.off);
   g.g = [g.g[0] + 0.25 * (target[0] - g.g[0]), g.g[1] + 0.25 * (target[1] - g.g[1])];
 }
@@ -453,7 +453,8 @@ function step(dt) {
     if (!h.grab) continue;
     follow(h.grab);
     h.grab.d = sub(h.p, h.grab.g);
-    if (len(h.grab.d) > SLIP * fw) release(h); // pulled too far: it slips
+    const limit = Math.min(+$("rngLimit").value * fw, MAX_RATIO * reach(h.grab, PATCH * fw).back);
+    if (len(h.grab.d) > limit) release(h); // pulled too far: it slips
   }
 
   const n = 4, sdt = dt / n;
@@ -474,36 +475,53 @@ function activePulls() {
 }
 
 /**
- * How much skin behind the grab point may stretch: up to 1.5 patch sizes,
- * but stopping short of a stiff part (unless that's the part being pulled).
+ * How much skin stretches behind the grab point and bunches up ahead of the
+ * fingers, for a patch of size r.
+ *  - Behind: up to 1.3 patch sizes, stopping short of a stiff part (unless
+ *    that's the part being pulled) and of the edge of the face, so the
+ *    outline of the face stays put when you pull inward.
+ *  - Ahead: the skin left before the edge of the face, at most one patch size.
  */
-function backLength(g, r) {
+function reach(g, r) {
   const L = len(g.d), max = 1.3 * r;
-  if (!face?.geom || L < 1e-6) return max;
+  if (!face?.geom || L < 1e-6) return { back: max, front: r };
   const n = [g.d[0] / L, g.d[1] / L], step = r / 10, margin = 0.05 * face.width;
+  const at = (k) => [g.g[0] + n[0] * k * step, g.g[1] + n[1] * k * step];
+
+  let back = max;
   for (let k = 1; k * step <= max + margin; k++) {
-    const q = [g.g[0] - n[0] * k * step, g.g[1] - n[1] * k * step];
-    const part = stiffPartAt(q, face.geom);
-    if (part !== null && part !== g.partId) return Math.max(0.25 * r, k * step - margin);
+    const q = at(-k), part = stiffPartAt(q, face.geom);
+    if ((part !== null && part !== g.partId) || !inFace(q, face.geom)) {
+      back = Math.max(0.25 * r, k * step - margin);
+      break;
+    }
   }
-  return max;
+  let front = r;
+  for (let k = 1; k <= 10; k++)
+    if (!inFace(at(k), face.geom)) {
+      front = Math.max(0.2 * r, k * step);
+      break;
+    }
+  return { back, front };
 }
 
 function render() {
   const pulls = activePulls();
   const grabAt = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
   const radius = new Float32Array(MAX_PULLS).fill(1), back = new Float32Array(MAX_PULLS).fill(1);
-  const r = 0.34 * (face?.width ?? 0.3); // size of the grabbed patch of skin
+  const front = new Float32Array(MAX_PULLS).fill(1);
+  const r = PATCH * (face?.width ?? 0.3);
   pulls.forEach((g, i) => {
     grabAt.set(g.g, i * 2);
-    pull.set(stretched(g.d), i * 2);
+    pull.set(g.d, i * 2);
     radius[i] = r;
-    back[i] = backLength(g, r);
+    ({ back: back[i], front: front[i] } = reach(g, r));
   });
   gl.uniform2fv(uni.uGrab, grabAt);
   gl.uniform2fv(uni.uPull, pull);
   gl.uniform1fv(uni.uRadius, radius);
   gl.uniform1fv(uni.uBack, back);
+  gl.uniform1fv(uni.uFront, front);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
