@@ -42,6 +42,7 @@ const BROW_RIGHT = [70, 63, 105, 66, 107, 55, 65, 52, 53, 46];
 const BROW_LEFT = [300, 293, 334, 296, 336, 285, 295, 282, 283, 276];
 const BROW_TOPS = [70, 63, 105, 66, 107, 300, 293, 334, 296, 336];
 const NOSE_BRIDGE = 168, NOSE_BASE = 2, LIP_TOP = 0, LIP_BOTTOM = 17, CHIN_TIP = 152;
+const NOSE_TIP = 4, NOSE_WINGS = [129, 358]; // the tip, and the outer edge of each nostril
 
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
 const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
@@ -101,6 +102,8 @@ export function faceFrame(lm, aspect) {
     vBrowTop: Math.min(...BROW_TOPS.map(v)),
     vBridge: v(NOSE_BRIDGE),
     vNoseBase: v(NOSE_BASE),
+    vNoseTip: v(NOSE_TIP),
+    noseHalf: Math.max(0.3, (uv(P(NOSE_WINGS[1]))[0] - uv(P(NOSE_WINGS[0]))[0]) / 2 + 0.03), // half the width at the nostrils
     vLipTop: v(LIP_TOP),
     vLipBottom: v(LIP_BOTTOM),
     vChin: v(CHIN_TIP),
@@ -157,6 +160,24 @@ export function stiffShapes(g) {
       g.toA(noseHalfWidth(vb, g), vb), g.toA(-noseHalfWidth(vb, g), vb)] },
   ];
 }
+
+/**
+ * The ball of the nose (the tip and the wings beside it) as an ellipse, in
+ * face coordinates. It is gristle, so it keeps its shape when pulled; the
+ * nostrils below it stay attached to the lip. `lift` raises the top edge.
+ */
+export function noseBlock(g, lift = 0) {
+  return { u: 0, v: g.vNoseTip - lift / 2, ru: g.noseHalf, rv: 0.15 + lift / 2 };
+}
+
+/** Is p on the lower half of the nose, or close enough that a pinch there takes hold of it? */
+export function onNose(p, g) {
+  const [u, v] = g.uv(p), b = noseBlock(g);
+  return (u / (1.05 * b.ru)) ** 2 + ((v - b.v) / (1.6 * b.rv)) ** 2 < 1;
+}
+
+/** Is p above the top of the nose bridge, where the nose is fixed to the skull? */
+export const aboveNose = (p, g) => g.uv(p)[1] < g.vBridge - 0.15;
 
 /** Label for a pixel outside the face outline, from the segmenter's class. */
 function classifyOutside(seg, p, g) {

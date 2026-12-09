@@ -43,6 +43,8 @@ The top reading is the typical error in pixels. Expect 100 to 200 px on a laptop
 
 Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull. The skin forms a tent that peaks at your fingertips. Let go and it springs back with a wobble. Pull past the **Stretch limit** and it slips out of your fingers. Both hands work.
 
+The nose works differently, because it is gristle and not loose skin. Pinch it and the tip moves in one piece with your fingers: the bridge bends from between the eyes, and the nostrils stretch because they stay attached to the lip. It goes about a third as far as a cheek before it slips, and less toward the lips or an eye.
+
 How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head. A WebGL shader stretches the skin behind the grab point toward the fingers while the rest of the face stays attached. Pixels only move along the pull and keep their order, so the image never folds. Only face pixels move, so the background stays still; eyes, nose and lips are stiff and are not dragged by a cheek pull. Your hands are drawn on top, unwarped. Released pulls follow a damped spring.
 
 ## Body parts

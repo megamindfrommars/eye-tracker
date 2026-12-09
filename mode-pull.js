@@ -1,9 +1,9 @@
 // Face pull: pinch your face in front of the camera and stretch it like rubber.
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
-import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=12";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=12";
-import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=12";
+import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=13";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=13";
+import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=13";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 // Real skin only stretches so far, then slips out of your fingers. The skin
@@ -11,6 +11,11 @@ const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 // face-widths, and it is lower where there is little loose skin to stretch
 // (next to an eye, the nose or the lips): at most MAX_RATIO times that skin.
 const MAX_RATIO = 2.5;
+// The nose is gristle, not loose skin. Its lower half keeps its shape and
+// moves with the fingers; it goes less far than a cheek before it slips.
+const NOSE_LIMIT = 0.4; // fraction of the stretch limit
+const NOSE_RATIO = 1.2; // at most this many times the skin behind it
+const NOSE_SQUEEZE = 0.6; // and this fraction of the way to whatever is ahead (the lips, an eye)
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const PATCH = 0.34; // size of the patch of skin a pinch moves, in face-widths
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
@@ -53,7 +58,7 @@ async function enter() {
     }
     resize();
     ready = true;
-    status("Pinch your cheek with thumb and index finger, then pull.");
+    status("Pinch your cheek or your nose with thumb and index finger, then pull.");
   } catch (err) {
     console.error(err);
     status(`Face pull could not start: ${err.message}. Check your connection, then open this instrument again.`);
@@ -93,6 +98,11 @@ void main() {
 // (blue: eyes, lips, nose). Only face pixels are ever moved, so the background
 // and hands stay exactly as they are; stiff parts keep their shape, so pulling
 // a cheek doesn't drag the mouth or an eye along.
+//
+// A pinch on the nose works differently, because a nose is not loose skin:
+// the ball of the nose (tip and wings) moves in one piece with the fingers.
+// The bridge bends from between the eyes, where it is fixed, and the nostrils
+// stretch, because they stay attached to the lip.
 const FRAGMENT = `
 precision highp float;
 #define N ${MAX_PULLS}
@@ -105,6 +115,9 @@ uniform vec2 uPull[N];   // how far it has been pulled
 uniform float uRadius[N]; // size of the grabbed patch
 uniform float uBack[N];   // how much skin behind the grab stretches (stops short of stiff parts and the face edge)
 uniform float uFront[N];  // how much skin ahead of the fingers bunches up (the rest of the face, up to its edge)
+uniform float uNose[N];   // 1 if this pull moves the nose; then uGrab is the middle of the nose
+uniform vec3 uShape[N];   // nose: its outline, a x*x + 2 b x*y + c y*y = 1, along (x) and across (y) the pull
+uniform vec2 uSide[N];    // nose: how far the move reaches to either side of it
 varying vec2 vUv;
 
 const float EASE = 0.3; // fraction of the stretch that eases in, so it has no crease
@@ -132,19 +145,50 @@ float tent(float s, float t, float L, float r, float back, float front) {
   return along * exp(-2.0 * (sqrt(t * t + soft * soft) - soft) / w);
 }
 
+float ease(float x) {
+  return (x < EASE ? x * x / (2.0 * EASE) : x - EASE / 2.0) / (1.0 - EASE / 2.0);
+}
+
+// How far the pixel at q has moved along a nose pull of length L. q is measured
+// from where the middle of the nose is now, along (x) and across (y) the pull.
+// On the nose itself that is the whole pull. Around it the move fades out:
+// quickly ahead, where the skin bunches up, further to the sides, and furthest
+// behind, where the skin stretches back to where it is held.
+// rigid is 1 on the nose and just around it: it keeps its shape even when it
+// comes close to an eye or the lips.
+float nose(vec2 q, float L, vec3 e, float behind, float front, vec2 side, out float rigid) {
+  float f = sqrt(e.x * q.x * q.x + 2.0 * e.y * q.x * q.y + e.z * q.y * q.y); // 1 on the nose's outline
+  rigid = 1.0 - smoothstep(1.0, 1.6, f);
+  if (f <= 1.0) return L;
+  float rho = length(q);
+  vec2 u = q / rho;
+  float along = u.x > 0.0 ? front : behind, across = u.y < 0.0 ? side.x : side.y;
+  float reach = 1.0 / length(vec2(u.x / along, u.y / across)); // how far the move reaches in this direction
+  return L * ease(clamp(1.0 - rho * (1.0 - 1.0 / f) / reach, 0.0, 1.0));
+}
+
 // How the skin at p has moved (xy) and how far it is lifted off the face (z).
 // Stiff parts (eyes, lips, nose) stay where they are.
 vec3 skinMove(vec2 p) {
   vec3 m = vec3(0.0);
+  float stiff = texture2D(uMask, vec2(p.x / uAspect, p.y)).b;
   for (int i = 0; i < N; i++) {
     float L = length(uPull[i]);
     if (L < 1e-5) continue;
     vec2 n = uPull[i] / L;
     vec2 q = p - uGrab[i];
-    float a = tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i], uBack[i], uFront[i]);
-    m += vec3(n * a, abs(a));
+    float s = dot(q, n), t = dot(q, vec2(-n.y, n.x));
+    if (uNose[i] > 0.5) {
+      float rigid;
+      float a = nose(vec2(s - L, t), L, uShape[i], uBack[i], uFront[i], uSide[i], rigid);
+      // Only the lips and eyes themselves hold still for a nose, not the skin around them.
+      m += vec3(n * a, 0.4 * a) * (1.0 - smoothstep(0.15, 0.85, stiff) * (1.0 - rigid));
+    } else {
+      float a = tent(s, t, L, uRadius[i], uBack[i], uFront[i]);
+      m += vec3(n * a, abs(a)) * (1.0 - stiff);
+    }
   }
-  return m * (1.0 - texture2D(uMask, vec2(p.x / uAspect, p.y)).b);
+  return m;
 }
 
 const float SHADE = 0.2;   // how much lighter or darker the slopes of lifted skin get (light from above)
@@ -210,7 +254,7 @@ function initGL() {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   uni = {};
-  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius", "uBack", "uFront"])
+  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius", "uBack", "uFront", "uNose", "uShape", "uSide"])
     uni[n] = gl.getUniformLocation(prog, n);
 
   const makeTex = (unit) => {
@@ -421,6 +465,13 @@ function grab(h) {
   }
   g.off = sub(P, A(face.lm[g.anchor]));
   g.partId = face.geom && inFace(P, face.geom) ? classifyFace(P, face.geom) : null;
+  if (face.geom && onNose(P, face.geom)) {
+    // A pinch on the lower nose takes hold of the ball of the nose. If the
+    // fingers are a little up the bridge, that part comes along in one piece too.
+    const b = noseBlock(face.geom);
+    g.nose = { lift: Math.max(0, b.v - b.rv - face.geom.uv(P)[1] + 0.03) };
+    g.partId = PART.NOSE;
+  }
   g.part = g.partId === null ? "face" : PART_INFO[g.partId].name;
   h.grab = g;
 }
@@ -448,8 +499,7 @@ function step(dt) {
     if (!h.grab) continue;
     follow(h.grab);
     h.grab.d = sub(h.p, h.grab.g);
-    const limit = Math.min(+$("rngLimit").value * fw, MAX_RATIO * reach(h.grab, PATCH * fw).back);
-    if (len(h.grab.d) > limit) release(h); // pulled too far: it slips
+    if (len(h.grab.d) > stretchLimit(h.grab, fw)) release(h); // pulled too far: it slips
   }
 
   const n = 4, sdt = dt / n;
@@ -500,15 +550,100 @@ function reach(g, r) {
   return { back, front };
 }
 
+/**
+ * The shape of a nose pull, for the shader, and how far it can go.
+ *  - centre, ell: the ball of the nose as an ellipse, in coordinates along
+ *    and across the pull.
+ *  - slack: how much skin there is behind the nose to stretch, before an
+ *    eye, the lips, the edge of the face, or the top of the bridge, where
+ *    the nose is fixed. behind: how long that skin is now.
+ *  - front: how much skin ahead bunches up against the nose.
+ *  - side: how far the move reaches to either side of the nose.
+ *  - room: how far ahead the nose has before an eye, the lips, the top of
+ *    the bridge or the edge of the face.
+ */
+function noseShape(g) {
+  const geom = face?.geom, L = len(g.d);
+  if (!geom || L < 1e-6) return null;
+  const fw = face.width, D = geom.D;
+  const blk = noseBlock(geom, g.nose.lift);
+  const C = geom.toA(blk.u, blk.v), ru = blk.ru * D, rv = blk.rv * D;
+  const ex = [Math.cos(geom.angle), Math.sin(geom.angle)], ey = [-ex[1], ex[0]];
+  const n = [g.d[0] / L, g.d[1] / L], m = [-n[1], n[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1];
+  const nu = dot(n, ex) / ru, nv = dot(n, ey) / rv, mu = dot(m, ex) / ru, mv = dot(m, ey) / rv;
+  const ell = [nu * nu + nv * nv, nu * mu + nv * mv, mu * mu + mv * mv];
+  const halfLength = Math.sqrt(ell[2]) * ru * rv, halfWidth = Math.sqrt(ell[0]) * ru * rv;
+
+  const other = (q) => {
+    const part = stiffPartAt(q, geom);
+    return part !== null && part !== PART.NOSE;
+  };
+  // Distance from the middle of the nose, in direction dir, to the first point that blocks.
+  const inc = 0.01 * fw;
+  const until = (dir, max, blocks) => {
+    for (let k = inc; k < max; k += inc) if (blocks([C[0] + dir[0] * k, C[1] + dir[1] * k])) return k;
+    return max;
+  };
+  const fixed = (q) => other(q) || !inFace(q, geom) || aboveNose(q, geom);
+  const least = 0.03 * fw;
+  // The skin right next to an eye or the lips is held by them, so it does not count.
+  const reach = until([-n[0], -n[1]], halfLength + 0.35 * fw, fixed);
+  const held = other([C[0] - n[0] * reach, C[1] - n[1] * reach]) ? 0.04 * fw : inc;
+  const slack = Math.max(least, reach - held - halfLength);
+  const side = [[-m[0], -m[1]], m].map((dir) => Math.max(least, until(dir, halfWidth + 0.3 * fw, fixed) - halfWidth));
+
+  // Move the nose forward step by step until its leading edge hits something.
+  const edge = [-60, -30, 0, 30, 60].map((deg) => {
+    const a = (deg * Math.PI) / 180, e = [n[0] * Math.cos(a) + m[0] * Math.sin(a), n[1] * Math.cos(a) + m[1] * Math.sin(a)];
+    const r = 1 / Math.hypot(dot(e, ex) / ru, dot(e, ey) / rv);
+    return [C[0] + e[0] * r, C[1] + e[1] * r];
+  });
+  const hit = (k) => edge.some((p) => fixed([p[0] + n[0] * k, p[1] + n[1] * k]));
+  let room = 0;
+  while (room < 0.5 * fw && !hit(room + inc)) room += inc;
+  room = Math.max(room, least);
+
+  return {
+    centre: C, ell, slack,
+    behind: slack + L,
+    front: Math.max(0.02 * fw, Math.min(Math.max(L, 0.05 * fw), room - L)),
+    side,
+    room,
+  };
+}
+
+/** How far a pull can go before the skin slips out of the fingers. */
+function stretchLimit(g, fw) {
+  const max = +$("rngLimit").value * fw;
+  if (g.nose) {
+    const ns = noseShape(g);
+    return ns ? Math.min(NOSE_LIMIT * max, NOSE_SQUEEZE * ns.room, NOSE_RATIO * ns.slack) : max;
+  }
+  return Math.min(max, MAX_RATIO * reach(g, PATCH * fw).back);
+}
+
 function render() {
   const pulls = activePulls();
   const grabAt = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
   const radius = new Float32Array(MAX_PULLS).fill(1), back = new Float32Array(MAX_PULLS).fill(1);
   const front = new Float32Array(MAX_PULLS).fill(1);
+  const isNose = new Float32Array(MAX_PULLS), shape = new Float32Array(MAX_PULLS * 3).fill(1);
+  const side = new Float32Array(MAX_PULLS * 2).fill(1);
   const r = PATCH * (face?.width ?? 0.3);
   pulls.forEach((g, i) => {
-    grabAt.set(g.g, i * 2);
     pull.set(g.d, i * 2);
+    const ns = g.nose && noseShape(g);
+    if (ns) {
+      isNose[i] = 1;
+      grabAt.set(ns.centre, i * 2);
+      shape.set(ns.ell, i * 3);
+      side.set(ns.side, i * 2);
+      back[i] = ns.behind;
+      front[i] = ns.front;
+      return;
+    }
+    grabAt.set(g.g, i * 2);
     radius[i] = r;
     ({ back: back[i], front: front[i] } = reach(g, r));
   });
@@ -517,6 +652,9 @@ function render() {
   gl.uniform1fv(uni.uRadius, radius);
   gl.uniform1fv(uni.uBack, back);
   gl.uniform1fv(uni.uFront, front);
+  gl.uniform1fv(uni.uNose, isNose);
+  gl.uniform3fv(uni.uShape, shape);
+  gl.uniform2fv(uni.uSide, side);
 
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
@@ -544,12 +682,14 @@ window.facePullTest = {
     hands.delete("test");
   },
   faceWidth: () => face?.width,
+  face: () => face,
+  noseShape,
 };
 
 export default {
   id: "pull",
   title: "Face pull",
-  intro: "Pinch your cheek in front of the camera and pull: the skin stretches with your fingers.",
+  intro: "Pinch your cheek or your nose in front of the camera and pull: it stretches with your fingers.",
   enter,
   leave,
   frame,
