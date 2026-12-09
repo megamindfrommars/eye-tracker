@@ -114,9 +114,14 @@ export function foldDock(folded) {
 }
 export const dockFolded = () => $("dock").classList.contains("collapsed");
 
-/** A line of help while the panels are away for a test. A small window shows only the first part. */
-export function testNote(text, more = "") {
-  $("noteText").replaceChildren(text, Object.assign(document.createElement("span"), { textContent: ` ${more}` }));
+/**
+ * A line of help while the panels are away for a test. It wraps between its
+ * sentences; during a test a small window shows only the first one.
+ */
+export function testNote(...sentences) {
+  $("noteText").replaceChildren(
+    ...sentences.flatMap((s) => [Object.assign(document.createElement("span"), { textContent: s }), " "])
+  );
 }
 
 // ---------- Status line and readings ----------

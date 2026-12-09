@@ -128,7 +128,8 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   color: var(--night-text);
   pointer-events: none;
 }
-#noteText { margin: 0; text-wrap: pretty; }
+#noteText { margin: 0; }
+#noteText span { display: inline-block; } /* a line breaks between sentences when it can */
 .testing #testNote, .results #testNote { display: flex; }
 .results #testNote {
   left: calc(var(--dock-w) + 2 * var(--gap));
@@ -138,7 +139,7 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   padding-right: 8px;
   translate: none;
 }
-@media (max-width: 720px) { .testing #noteText span { display: none; } } /* stays clear of the outer targets */
+@media (max-width: 720px) { .testing #noteText span + span { display: none; } } /* stays clear of the outer targets */
 
 /* The way out of the test results, for a hand without an Esc key */
 #btnBack {
@@ -602,6 +603,9 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
     mask-image: linear-gradient(var(--ink) calc(100% - 30px), transparent);
   }
   .results #testNote { left: var(--gap); top: 24%; bottom: auto; } /* between the two upper rows of rings */
+  #noteText span { display: inline; } /* too narrow here to keep sentences whole */
+  #btnBack { min-height: 44px; }
+  #btnBack kbd { display: none; }
 }
 
 @media (max-width: 560px) {

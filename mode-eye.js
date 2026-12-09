@@ -2,9 +2,9 @@
 // Calibrate by following a target; a small model then maps eye features to
 // screen positions. Test accuracy measures how far off it is.
 
-import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=15";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=15";
-import { HAND_BONES, handPointer } from "./hand.js?v=15";
+import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=16";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=16";
+import { HAND_BONES, handPointer } from "./hand.js?v=16";
 
 // A blink is a blink score well above your normal resting score.
 // Resting scores differ per face (and rise when looking down), so it adapts.
@@ -397,7 +397,7 @@ async function validate() {
   foldDock(true);
   lights();
   setReading("eyeError", `${Math.round(mean)} PX`, "", `Gaze error, ${pct.toFixed(1)}% of screen`);
-  testNote("White rings: where you looked. Red: where your gaze was read.");
+  testNote("White rings: where you looked.", "Red: where your gaze was read.");
   status(`Average error ${Math.round(mean)} px, ${pct.toFixed(1)}% of the screen. Press <b>Test accuracy</b> to measure again.`);
 }
 
