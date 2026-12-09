@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Eye Tracker</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Heatmap of where you've looked -->
+  <canvas id="heatmap"></canvas>
+
+  <!-- Calibration / validation target -->
+  <div id="target" hidden></div>
+
+  <!-- The gaze cursor -->
+  <div id="gaze" hidden></div>
+
+  <!-- Control panel -->
+  <aside id="panel">
+    <h1>Eye Tracker</h1>
+    <p id="status">Click <b>Start camera</b> to begin.</p>
+
+    <div class="preview">
+      <video id="video" playsinline muted></video>
+      <canvas id="overlay"></canvas>
+    </div>
+
+    <div class="buttons">
+      <button id="btnStart">Start camera</button>
+      <button id="btnCalibrate" disabled>Calibrate</button>
+      <button id="btnValidate" disabled>Test accuracy</button>
+    </div>
+
+    <label><input type="checkbox" id="chkHeatmap" /> Draw heatmap</label>
+    <label><input type="checkbox" id="chkPreview" checked /> Show camera</label>
+    <label>Smoothing
+      <input type="range" id="rngSmooth" min="0" max="0.95" step="0.05" value="0.75" />
+    </label>
+    <button id="btnClearHeat" class="small">Clear heatmap</button>
+
+    <dl class="stats">
+      <dt>FPS</dt><dd id="fps">–</dd>
+      <dt>Blinks</dt><dd id="blinks">0</dd>
+      <dt>Error</dt><dd id="error">–</dd>
+    </dl>
+    <p class="hint">Keep your head still and your face evenly lit. Re-calibrate if you move.</p>
+  </aside>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
