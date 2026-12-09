@@ -2,7 +2,7 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=5";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=6";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -14,6 +14,9 @@ const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 const SLIP = 1.3; // pull farther than this many face-widths and the skin slips out
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
+// Face outline, in order around the face (MediaPipe face mesh silhouette).
+const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378,
+  400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), canvas = $("view");
@@ -88,7 +91,9 @@ void main() {
 
 // For each screen pixel, look up which camera pixel should be shown there.
 // Near a pull, pixels are fetched from back toward the grab point, so the
-// skin there appears dragged toward the fingers. Hands are drawn unwarped.
+// skin there appears dragged toward the fingers.
+// The mask texture holds hands (red) and the face outline (green): only face
+// pixels are ever moved, so the background and hands stay exactly as they are.
 const FRAGMENT = `
 precision highp float;
 #define N ${MAX_PULLS}
@@ -109,10 +114,14 @@ void main() {
     vec2 q = p - uCenter[i];
     src -= uPull[i] * exp(-dot(q, q) / (uRadius[i] * uRadius[i]));
   }
-  vec3 warped = texture2D(uVideo, clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0)).rgb;
+  vec2 suv = clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0);
+  vec3 warped = texture2D(uVideo, suv).rgb;
   vec3 real = texture2D(uVideo, img).rgb;
+  vec4 mSrc = texture2D(uMask, suv);
+  float skin = mSrc.g * (1.0 - mSrc.r); // fetched pixel is face, not hand
+  vec3 col = mix(real, warped, skin);
   float hand = texture2D(uMask, img).r;
-  gl_FragColor = vec4(mix(warped, real, hand), 1.0);
+  gl_FragColor = vec4(mix(col, real, hand), 1.0);
 }`;
 
 function initGL() {
@@ -174,14 +183,28 @@ function resize() {
   gl.uniform2f(uni.uOffset, 0.5 - fx / 2, 0.5 - fy / 2);
 }
 
-/** White where hands are, so they're drawn on top of the stretched skin. */
+/** Mask texture: face outline in green (the only part that stretches), hands in red (drawn on top). */
 function drawMask(handList) {
   const W = mask.width, H = mask.height;
+  mctx.globalCompositeOperation = "source-over";
   mctx.filter = "none";
   mctx.fillStyle = "#000";
   mctx.fillRect(0, 0, W, H);
+  mctx.globalCompositeOperation = "lighter";
+
+  if (face) {
+    mctx.filter = "blur(3px)";
+    mctx.fillStyle = "#0f0";
+    mctx.beginPath();
+    FACE_OVAL.forEach((i, k) => {
+      const x = face.lm[i].x * W, y = face.lm[i].y * H;
+      k ? mctx.lineTo(x, y) : mctx.moveTo(x, y);
+    });
+    mctx.fill();
+  }
+
   mctx.filter = "blur(2px)";
-  mctx.strokeStyle = mctx.fillStyle = "#fff";
+  mctx.strokeStyle = mctx.fillStyle = "#f00";
   mctx.lineCap = mctx.lineJoin = "round";
   for (const lm of handList) {
     const P = (i) => [lm[i].x * W, lm[i].y * H];
@@ -264,7 +287,7 @@ function grab(h) {
   const P = h.p;
   const g = { anchor: null, off: [0, 0], g: [...P], d: [0, 0], v: [0, 0] };
   if (face) {
-    const pad = face.width * 0.3, b = face.box;
+    const pad = face.width * 0.1, b = face.box;
     if (P[0] > b.x0 - pad && P[0] < b.x1 + pad && P[1] > b.y0 - pad && P[1] < b.y1 + pad) {
       let best = Infinity;
       for (let i = 0; i < 468; i++) {
@@ -275,7 +298,7 @@ function grab(h) {
       g.off = sub(P, A(face.lm[g.anchor]));
     }
   }
-  h.grab = g;
+  if (g.anchor !== null) h.grab = g; // pinching the background does nothing
 }
 
 function release(h) {
@@ -285,7 +308,9 @@ function release(h) {
 
 /** Keep a grab point stuck to the face as the head moves. */
 function follow(g) {
-  if (g.anchor !== null && face) g.g = add(A(face.lm[g.anchor]), g.off);
+  if (g.anchor === null || !face) return;
+  const target = add(A(face.lm[g.anchor]), g.off);
+  g.g = [g.g[0] + 0.25 * (target[0] - g.g[0]), g.g[1] + 0.25 * (target[1] - g.g[1])];
 }
 
 /** Held pulls follow the fingers; released ones spring back with a wobble. */
@@ -353,9 +378,20 @@ addEventListener("keydown", (e) => {
 // For automated testing without a real hand: hold a pull from (gx, gy) to (hx, hy),
 // in camera coordinates 0..1, then let go.
 window.facePullTest = {
+  fakeFace(cx, cy, rx, ry) {
+    const lm = Array.from({ length: 478 }, () => ({ x: cx, y: cy }));
+    FACE_OVAL.forEach((i, k) => {
+      const a = (k / FACE_OVAL.length) * 2 * Math.PI - Math.PI / 2;
+      lm[i] = { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) };
+    });
+    const box = { x0: (cx - rx) * aspect, x1: (cx + rx) * aspect, y0: cy - ry, y1: cy + ry };
+    face = { lm, box, width: 2 * rx * aspect };
+  },
   hold(gx, gy, hx, hy) {
-    hands.set("test", { p: A({ x: hx, y: hy }), pinched: true, seen: Infinity,
-      grab: { anchor: null, off: [0, 0], g: A({ x: gx, y: gy }), d: [0, 0], v: [0, 0] } });
+    const h = { p: A({ x: gx, y: gy }), pinched: true, seen: Infinity, grab: null };
+    hands.set("test", h);
+    grab(h);
+    h.p = A({ x: hx, y: hy });
   },
   letGo() {
     release(hands.get("test"));

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Face Pull</title>
-  <link rel="stylesheet" href="style.css?v=5" />
+  <link rel="stylesheet" href="style.css?v=6" />
 </head>
 <body class="pull">
   <!-- The warped camera image -->
@@ -12,7 +12,7 @@
   <video id="video" class="offscreen" playsinline muted></video>
 
   <aside id="panel">
-    <h1>Face Pull <span class="version">v5</span></h1>
+    <h1>Face Pull <span class="version">v6</span></h1>
     <p id="status">Click <b>Start camera</b>, then pinch your cheek and pull.</p>
 
     <div class="buttons">
@@ -23,7 +23,7 @@
       <input type="range" id="rngStiff" min="30" max="400" step="10" value="140" />
     </label>
     <label>Wobble
-      <input type="range" id="rngWobble" min="0" max="0.9" step="0.05" value="0.7" />
+      <input type="range" id="rngWobble" min="0" max="0.9" step="0.05" value="0.5" />
     </label>
 
     <dl class="stats">
@@ -32,13 +32,13 @@
       <dt>FPS</dt><dd id="fps">–</dd>
     </dl>
     <p class="hint">
-      Pinch your cheek, chin, nose or ear with thumb + index finger and pull.
+      Pinch your cheek, chin or nose with thumb + index finger and pull.
       Let go and it springs back. Pull too far and it slips. Both hands work.
       Press <b>H</b> to hide this panel.
     </p>
     <p><a href="./">← Eye tracker</a></p>
   </aside>
 
-  <script type="module" src="face-pull.js?v=5"></script>
+  <script type="module" src="face-pull.js?v=6"></script>
 </body>
 </html>
