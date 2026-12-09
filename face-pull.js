@@ -2,7 +2,7 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=6";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=7";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -90,8 +90,17 @@ void main() {
 }`;
 
 // For each screen pixel, look up which camera pixel should be shown there.
-// Near a pull, pixels are fetched from back toward the grab point, so the
-// skin there appears dragged toward the fingers.
+//
+// Each pull is a "rubber tent". Along the pull direction (s), measured from
+// the grab point:
+//   - behind the grab (s < 0): the skin stretches out toward the fingers,
+//     taking up the gap, so the face stays attached instead of sliding;
+//   - under the fingers (s = pull length): the skin that was grabbed;
+//   - just ahead of the fingers: the pinched skin, then back to normal.
+// Across the pull (t), the effect fades out, narrowing toward the fingers.
+// Pixels only move along the pull direction, and their order never reverses,
+// so the image can't tear or fold however far you pull.
+//
 // The mask texture holds hands (red) and the face outline (green): only face
 // pixels are ever moved, so the background and hands stay exactly as they are.
 const FRAGMENT = `
@@ -101,18 +110,41 @@ uniform sampler2D uVideo;
 uniform sampler2D uMask;
 uniform vec2 uScale, uOffset;
 uniform float uAspect;
-uniform vec2 uCenter[N];
-uniform vec2 uPull[N];
-uniform float uRadius[N];
+uniform vec2 uGrab[N];   // where the skin was grabbed (follows the face)
+uniform vec2 uPull[N];   // how far it has been pulled
+uniform float uRadius[N]; // size of the grabbed patch
 varying vec2 vUv;
+
+const float EASE = 0.3; // fraction of the stretch that eases in, so it has no crease
+
+// How far the pixel at (s, t) has moved along the pull, for a pull of length L.
+float tent(float s, float t, float L, float r) {
+  float back = 1.5 * r; // how much skin behind the grab point takes part in the stretch
+  float along;
+  if (s <= -back) {
+    along = 0.0;
+  } else if (s <= L) {
+    float x = (s + back) / (L + back);
+    float h = x < EASE ? x * x / (2.0 * EASE) : x - EASE / 2.0;
+    along = L * h / (1.0 - EASE / 2.0);
+  } else {
+    float e = (s - L) / r;
+    along = L * exp(-e * e);
+  }
+  float w = r * (1.0 - 0.4 * clamp(s / L, 0.0, 1.0)); // narrower toward the fingers
+  return along * exp(-t * t / (w * w));
+}
 
 void main() {
   vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
   vec2 p = vec2(img.x * uAspect, img.y);
   vec2 src = p;
   for (int i = 0; i < N; i++) {
-    vec2 q = p - uCenter[i];
-    src -= uPull[i] * exp(-dot(q, q) / (uRadius[i] * uRadius[i]));
+    float L = length(uPull[i]);
+    if (L < 1e-5) continue;
+    vec2 n = uPull[i] / L;
+    vec2 q = p - uGrab[i];
+    src -= n * tent(dot(q, n), dot(q, vec2(-n.y, n.x)), L, uRadius[i]);
   }
   vec2 suv = clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0);
   vec3 warped = texture2D(uVideo, suv).rgb;
@@ -149,7 +181,7 @@ function initGL() {
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   uni = {};
-  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uCenter", "uPull", "uRadius"])
+  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uGrab", "uPull", "uRadius"])
     uni[n] = gl.getUniformLocation(prog, n);
 
   const makeTex = (unit) => {
@@ -341,15 +373,15 @@ function step(dt) {
 function render() {
   const held = [...hands.values()].filter((h) => h.grab).map((h) => h.grab);
   const pulls = [...held, ...springs].sort((a, b) => len(b.d) - len(a.d)).slice(0, MAX_PULLS);
-  const center = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
+  const grabAt = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
   const radius = new Float32Array(MAX_PULLS).fill(1);
-  const r0 = 0.45 * (face?.width ?? 0.3); // size of the stretched patch
+  const r = 0.3 * (face?.width ?? 0.3); // size of the grabbed patch of skin
   pulls.forEach((g, i) => {
-    center.set(add(g.g, g.d), i * 2);
+    grabAt.set(g.g, i * 2);
     pull.set(g.d, i * 2);
-    radius[i] = Math.max(r0, 1.3 * len(g.d)); // grows with the pull so the skin never tears or folds
+    radius[i] = r;
   });
-  gl.uniform2fv(uni.uCenter, center);
+  gl.uniform2fv(uni.uGrab, grabAt);
   gl.uniform2fv(uni.uPull, pull);
   gl.uniform1fv(uni.uRadius, radius);
 
