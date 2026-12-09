@@ -15,6 +15,26 @@ const WRIST = 0, THUMB_TIP = 4, INDEX_TIP = 8, MIDDLE_BASE = 9;
 // so you can reach the screen edges without your hand leaving the frame.
 const REACH = { x0: 0.2, x1: 0.8, y0: 0.15, y1: 0.7 };
 
+/** Hand size in image units: wrist to the base of the middle finger. */
+export function handSize(lm) {
+  return Math.hypot(lm[WRIST].x - lm[MIDDLE_BASE].x, lm[WRIST].y - lm[MIDDLE_BASE].y) || 1e-6;
+}
+
+/**
+ * Are thumb and index pinched together? Pass the previous answer:
+ * two thresholds stop the pinch flickering at the boundary.
+ */
+export function isPinching(lm, wasPinching) {
+  const gap = Math.hypot(lm[THUMB_TIP].x - lm[INDEX_TIP].x, lm[THUMB_TIP].y - lm[INDEX_TIP].y);
+  const ratio = gap / handSize(lm);
+  return wasPinching ? ratio < 0.45 : ratio < 0.3;
+}
+
+/** Point between thumb tip and index tip, in image coordinates (0..1). */
+export function pinchPoint(lm) {
+  return { x: (lm[THUMB_TIP].x + lm[INDEX_TIP].x) / 2, y: (lm[THUMB_TIP].y + lm[INDEX_TIP].y) / 2 };
+}
+
 let pinched = false;
 
 /**
@@ -22,10 +42,7 @@ let pinched = false;
  * and whether thumb and index are pinched together.
  */
 export function handPointer(lm) {
-  const d = (a, b) => Math.hypot(lm[a].x - lm[b].x, lm[a].y - lm[b].y);
-  const ratio = d(THUMB_TIP, INDEX_TIP) / (d(WRIST, MIDDLE_BASE) || 1);
-  // Two thresholds so the pinch doesn't flicker at the boundary.
-  pinched = pinched ? ratio < 0.45 : ratio < 0.3;
+  pinched = isPinching(lm, pinched);
 
   const tip = lm[INDEX_TIP];
   const x = (1 - tip.x - REACH.x0) / (REACH.x1 - REACH.x0);

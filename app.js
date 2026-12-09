@@ -1,6 +1,6 @@
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=4";
-import { HAND_BONES, handPointer } from "./hand.js?v=4";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=5";
+import { HAND_BONES, handPointer } from "./hand.js?v=5";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =

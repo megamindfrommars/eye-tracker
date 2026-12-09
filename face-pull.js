@@ -1,0 +1,364 @@
+// Face Pull: pinch your face in front of the camera and stretch it like rubber.
+// MediaPipe finds the face and hands; a WebGL shader warps the camera image.
+
+import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=5";
+
+const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+const FACE_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const HAND_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
+const SLIP = 1.3; // pull farther than this many face-widths and the skin slips out
+const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
+const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
+
+const $ = (id) => document.getElementById(id);
+const video = $("video"), canvas = $("view");
+const mask = document.createElement("canvas"), mctx = mask.getContext("2d");
+
+let faceLm, handLm, gl, uni, texVideo, texMask;
+let aspect = 16 / 9;
+let lastVideoTime = -1, lastT = 0;
+let frames = 0, fpsT = performance.now();
+
+// Positions use "A-space": x scaled by the image aspect ratio, y from 0 (top) to 1,
+// so distances are the same horizontally and vertically.
+let face = null; // { lm, box, width }
+const hands = new Map(); // id -> { p, pinched, grab, seen }
+let springs = []; // released grabs bouncing back
+
+const A = (pt) => [pt.x * aspect, pt.y];
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1]];
+const add = (a, b) => [a[0] + b[0], a[1] + b[1]];
+const len = (v) => Math.hypot(v[0], v[1]);
+const setStatus = (html) => ($("status").innerHTML = html);
+
+// ---------- Setup ----------
+
+async function start() {
+  $("btnStart").disabled = true;
+  try {
+    setStatus("Loading face and hand models…");
+    const fileset = await FilesetResolver.forVisionTasks(WASM_URL);
+    faceLm = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numFaces: 1,
+    });
+    handLm = await HandLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: HAND_MODEL, delegate: "GPU" },
+      runningMode: "VIDEO",
+      numHands: 2,
+    });
+
+    setStatus("Asking for camera access…");
+    video.srcObject = await navigator.mediaDevices.getUserMedia({
+      video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" },
+      audio: false,
+    });
+    await video.play();
+    aspect = video.videoWidth / video.videoHeight;
+    mask.width = 320;
+    mask.height = Math.round(320 / aspect);
+
+    initGL();
+    resize();
+    addEventListener("resize", resize);
+    setStatus("Pinch your cheek with thumb + index finger and pull!");
+    requestAnimationFrame(frame);
+  } catch (err) {
+    console.error(err);
+    $("btnStart").disabled = false;
+    setStatus(`Could not start: ${err.message}`);
+  }
+}
+
+// ---------- WebGL warp ----------
+
+const VERTEX = `
+attribute vec2 aPos;
+varying vec2 vUv;
+void main() {
+  vUv = aPos * 0.5 + 0.5;
+  gl_Position = vec4(aPos, 0.0, 1.0);
+}`;
+
+// For each screen pixel, look up which camera pixel should be shown there.
+// Near a pull, pixels are fetched from back toward the grab point, so the
+// skin there appears dragged toward the fingers. Hands are drawn unwarped.
+const FRAGMENT = `
+precision highp float;
+#define N ${MAX_PULLS}
+uniform sampler2D uVideo;
+uniform sampler2D uMask;
+uniform vec2 uScale, uOffset;
+uniform float uAspect;
+uniform vec2 uCenter[N];
+uniform vec2 uPull[N];
+uniform float uRadius[N];
+varying vec2 vUv;
+
+void main() {
+  vec2 img = vec2(vUv.x, 1.0 - vUv.y) * uScale + uOffset; // camera coords, y down
+  vec2 p = vec2(img.x * uAspect, img.y);
+  vec2 src = p;
+  for (int i = 0; i < N; i++) {
+    vec2 q = p - uCenter[i];
+    src -= uPull[i] * exp(-dot(q, q) / (uRadius[i] * uRadius[i]));
+  }
+  vec3 warped = texture2D(uVideo, clamp(vec2(src.x / uAspect, src.y), 0.0, 1.0)).rgb;
+  vec3 real = texture2D(uVideo, img).rgb;
+  float hand = texture2D(uMask, img).r;
+  gl_FragColor = vec4(mix(warped, real, hand), 1.0);
+}`;
+
+function initGL() {
+  gl = canvas.getContext("webgl");
+  if (!gl) throw new Error("WebGL is not available in this browser");
+
+  const shader = (type, src) => {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src);
+    gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    return s;
+  };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, shader(gl.VERTEX_SHADER, VERTEX));
+  gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, FRAGMENT));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(prog));
+  gl.useProgram(prog);
+
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const aPos = gl.getAttribLocation(prog, "aPos");
+  gl.enableVertexAttribArray(aPos);
+  gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
+
+  uni = {};
+  for (const n of ["uVideo", "uMask", "uScale", "uOffset", "uAspect", "uCenter", "uPull", "uRadius"])
+    uni[n] = gl.getUniformLocation(prog, n);
+
+  const makeTex = (unit) => {
+    const t = gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0 + unit);
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return t;
+  };
+  texVideo = makeTex(0);
+  texMask = makeTex(1);
+  drawMask([]);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask);
+  gl.uniform1i(uni.uVideo, 0);
+  gl.uniform1i(uni.uMask, 1);
+  gl.uniform1f(uni.uAspect, aspect);
+}
+
+/** Fill the window with the camera image, cropping the overflow (like object-fit: cover). */
+function resize() {
+  const dpr = devicePixelRatio || 1;
+  canvas.width = Math.round(innerWidth * dpr);
+  canvas.height = Math.round(innerHeight * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  const s = Math.max(innerWidth / video.videoWidth, innerHeight / video.videoHeight);
+  const fx = innerWidth / (video.videoWidth * s), fy = innerHeight / (video.videoHeight * s);
+  gl.uniform2f(uni.uScale, fx, fy);
+  gl.uniform2f(uni.uOffset, 0.5 - fx / 2, 0.5 - fy / 2);
+}
+
+/** White where hands are, so they're drawn on top of the stretched skin. */
+function drawMask(handList) {
+  const W = mask.width, H = mask.height;
+  mctx.filter = "none";
+  mctx.fillStyle = "#000";
+  mctx.fillRect(0, 0, W, H);
+  mctx.filter = "blur(2px)";
+  mctx.strokeStyle = mctx.fillStyle = "#fff";
+  mctx.lineCap = mctx.lineJoin = "round";
+  for (const lm of handList) {
+    const P = (i) => [lm[i].x * W, lm[i].y * H];
+    const size = Math.hypot(P(0)[0] - P(9)[0], P(0)[1] - P(9)[1]);
+    mctx.lineWidth = size * 0.32;
+    mctx.beginPath();
+    for (const [a, b] of HAND_BONES) {
+      mctx.moveTo(...P(a));
+      mctx.lineTo(...P(b));
+    }
+    mctx.stroke();
+    mctx.beginPath(); // palm
+    [0, 1, 2, 5, 9, 13, 17].forEach((i, k) => (k ? mctx.lineTo(...P(i)) : mctx.moveTo(...P(i))));
+    mctx.fill();
+  }
+}
+
+// ---------- Tracking ----------
+
+function frame(t) {
+  requestAnimationFrame(frame);
+  const dt = Math.min((t - lastT) / 1000, 0.05);
+  lastT = t;
+  if (video.currentTime !== lastVideoTime) {
+    lastVideoTime = video.currentTime;
+    detect(performance.now());
+    countFps();
+  }
+  step(dt);
+  render();
+}
+
+function detect(now) {
+  const fr = faceLm.detectForVideo(video, now);
+  const lm = fr.faceLandmarks?.[0];
+  if (lm) {
+    const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+    for (let i = 0; i < 468; i++) {
+      const [x, y] = A(lm[i]);
+      box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x);
+      box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
+    }
+    face = { lm, box, width: len(sub(A(lm[FACE_EDGES[1]]), A(lm[FACE_EDGES[0]]))) };
+  }
+  $("faceState").textContent = lm ? "found" : face ? "hidden (using last position)" : "not found";
+
+  const hr = handLm.detectForVideo(video, now);
+  const list = hr.landmarks ?? [];
+  drawMask(list);
+  gl.activeTexture(gl.TEXTURE1);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask);
+
+  const used = new Set();
+  list.forEach((hl, i) => {
+    let id = hr.handednesses?.[i]?.[0]?.categoryName ?? "hand";
+    if (used.has(id)) id += i;
+    used.add(id);
+    let h = hands.get(id);
+    if (!h) hands.set(id, (h = { p: null, pinched: false, grab: null, seen: 0 }));
+    h.seen = now;
+    const pp = A(pinchPoint(hl));
+    h.p = h.p ? [h.p[0] + 0.6 * (pp[0] - h.p[0]), h.p[1] + 0.6 * (pp[1] - h.p[1])] : pp;
+    const was = h.pinched;
+    h.pinched = isPinching(hl, was);
+    if (h.pinched && !was) grab(h);
+    if (!h.pinched && was) release(h);
+  });
+  for (const [id, h] of hands)
+    if (now - h.seen > HAND_GRACE_MS) {
+      release(h);
+      hands.delete(id);
+    }
+
+  const pulling = [...hands.values()].filter((h) => h.grab).length;
+  $("handState").textContent = list.length ? `${list.length}${pulling ? `, pulling ${pulling}` : ""}` : "none";
+}
+
+/** Start holding the skin under the pinch. It's attached to the nearest face point. */
+function grab(h) {
+  const P = h.p;
+  const g = { anchor: null, off: [0, 0], g: [...P], d: [0, 0], v: [0, 0] };
+  if (face) {
+    const pad = face.width * 0.3, b = face.box;
+    if (P[0] > b.x0 - pad && P[0] < b.x1 + pad && P[1] > b.y0 - pad && P[1] < b.y1 + pad) {
+      let best = Infinity;
+      for (let i = 0; i < 468; i++) {
+        const q = A(face.lm[i]);
+        const d2 = (q[0] - P[0]) ** 2 + (q[1] - P[1]) ** 2;
+        if (d2 < best) [best, g.anchor] = [d2, i];
+      }
+      g.off = sub(P, A(face.lm[g.anchor]));
+    }
+  }
+  h.grab = g;
+}
+
+function release(h) {
+  if (h.grab) springs.push(h.grab);
+  h.grab = null;
+}
+
+/** Keep a grab point stuck to the face as the head moves. */
+function follow(g) {
+  if (g.anchor !== null && face) g.g = add(A(face.lm[g.anchor]), g.off);
+}
+
+/** Held pulls follow the fingers; released ones spring back with a wobble. */
+function step(dt) {
+  const K = +$("rngStiff").value; // spring stiffness
+  const zeta = 1 - +$("rngWobble").value; // 1 = no wobble, small = jelly
+  const C = 2 * zeta * Math.sqrt(K);
+  const fw = face?.width ?? 0.3;
+
+  for (const h of hands.values()) {
+    if (!h.grab) continue;
+    follow(h.grab);
+    h.grab.d = sub(h.p, h.grab.g);
+    if (len(h.grab.d) > SLIP * fw) release(h); // pulled too far: it slips
+  }
+
+  const n = 4, sdt = dt / n;
+  for (const s of springs) {
+    follow(s);
+    for (let k = 0; k < n; k++) {
+      s.v = [s.v[0] + (-K * s.d[0] - C * s.v[0]) * sdt, s.v[1] + (-K * s.d[1] - C * s.v[1]) * sdt];
+      s.d = [s.d[0] + s.v[0] * sdt, s.d[1] + s.v[1] * sdt];
+    }
+  }
+  springs = springs.filter((s) => len(s.d) > 1e-4 || len(s.v) > 1e-3);
+}
+
+function render() {
+  const held = [...hands.values()].filter((h) => h.grab).map((h) => h.grab);
+  const pulls = [...held, ...springs].sort((a, b) => len(b.d) - len(a.d)).slice(0, MAX_PULLS);
+  const center = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
+  const radius = new Float32Array(MAX_PULLS).fill(1);
+  const r0 = 0.45 * (face?.width ?? 0.3); // size of the stretched patch
+  pulls.forEach((g, i) => {
+    center.set(add(g.g, g.d), i * 2);
+    pull.set(g.d, i * 2);
+    radius[i] = Math.max(r0, 1.3 * len(g.d)); // grows with the pull so the skin never tears or folds
+  });
+  gl.uniform2fv(uni.uCenter, center);
+  gl.uniform2fv(uni.uPull, pull);
+  gl.uniform1fv(uni.uRadius, radius);
+
+  gl.activeTexture(gl.TEXTURE0);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+}
+
+function countFps() {
+  frames++;
+  const now = performance.now();
+  if (now - fpsT > 1000) {
+    $("fps").textContent = Math.round((frames * 1000) / (now - fpsT));
+    frames = 0;
+    fpsT = now;
+  }
+}
+
+// ---------- UI ----------
+
+$("btnStart").onclick = start;
+addEventListener("keydown", (e) => {
+  if (e.key.toLowerCase() === "h") $("panel").classList.toggle("hidden-panel");
+});
+
+// For automated testing without a real hand: hold a pull from (gx, gy) to (hx, hy),
+// in camera coordinates 0..1, then let go.
+window.facePullTest = {
+  hold(gx, gy, hx, hy) {
+    hands.set("test", { p: A({ x: hx, y: hy }), pinched: true, seen: Infinity,
+      grab: { anchor: null, off: [0, 0], g: A({ x: gx, y: gy }), d: [0, 0], v: [0, 0] } });
+  },
+  letGo() {
+    release(hands.get("test"));
+    hands.delete("test");
+  },
+};

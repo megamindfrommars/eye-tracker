@@ -151,3 +151,24 @@ input[type="range"] { flex: 1; }
 #position.warn { color: #ffb84f; }
 
 .version { font-size: 12px; font-weight: normal; color: #777; }
+
+/* ---------- Face Pull page ---------- */
+.pull #view {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  display: block;
+  transform: scaleX(-1); /* mirrored like a selfie */
+}
+/* The raw video sits behind the canvas (it must stay "visible" to keep playing). */
+.pull video.offscreen {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  z-index: -1;
+}
+#panel.hidden-panel { display: none; }
+#panel a { color: #8fb0ff; }
