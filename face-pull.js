@@ -2,8 +2,8 @@
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=9";
-import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=9";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=10";
+import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes } from "./parts.js?v=10";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -12,7 +12,12 @@ const HAND_MODEL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
-const SLIP = 0.8; // pull farther than this many face-widths and the skin slips out (real skin doesn't go far)
+// Real skin only stretches so far. Up to STRETCH face-widths it follows the
+// fingers exactly; beyond that it resists and lags behind, never passing
+// MAX_STRETCH; once the fingers are SLIP away from where they grabbed, it slips out.
+const STRETCH = 0.16;
+const MAX_STRETCH = 0.26;
+const SLIP = 0.38;
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
 
@@ -62,8 +67,8 @@ async function start() {
     });
     await video.play();
     aspect = video.videoWidth / video.videoHeight;
-    mask.width = 320;
-    mask.height = Math.round(320 / aspect);
+    mask.width = 640; // sharp enough that stretched skin has a crisp outline
+    mask.height = Math.round(640 / aspect);
 
     initGL();
     resize();
@@ -260,20 +265,26 @@ function drawMask(handList) {
   mctx.globalCompositeOperation = "lighter";
 
   if (face) {
-    mctx.filter = "blur(3px)";
-    mctx.fillStyle = "#0f0";
+    // The face outline sits slightly inside the real edge of the cheeks, so grow
+    // it a little; otherwise a strip of cheek stays behind when the skin moves.
+    mctx.filter = "blur(1px)";
+    mctx.strokeStyle = mctx.fillStyle = "#0f0";
+    mctx.lineJoin = "round";
+    mctx.lineWidth = face.width * 0.04 * H;
     mctx.beginPath();
     FACE_OVAL.forEach((i, k) => {
       const x = face.lm[i].x * W, y = face.lm[i].y * H;
       k ? mctx.lineTo(x, y) : mctx.moveTo(x, y);
     });
+    mctx.closePath();
     mctx.fill();
+    mctx.stroke();
   }
 
   if (face?.geom) {
     const pulled = new Set(activePulls().map((g) => g.partId));
     const k = H; // A-space -> mask pixels (x * aspect * H = x * W)
-    mctx.filter = "blur(4px)";
+    mctx.filter = "blur(8px)";
     mctx.strokeStyle = mctx.fillStyle = "#00f";
     mctx.lineJoin = "round";
     mctx.lineWidth = face.width * 0.08 * k; // a margin around each part
@@ -292,7 +303,7 @@ function drawMask(handList) {
     }
   }
 
-  mctx.filter = "blur(2px)";
+  mctx.filter = "blur(3px)";
   mctx.strokeStyle = mctx.fillStyle = "#f00";
   mctx.lineCap = mctx.lineJoin = "round";
   for (const lm of handList) {
@@ -408,8 +419,20 @@ function grab(h) {
 }
 
 function release(h) {
-  if (h.grab) springs.push(h.grab);
+  if (h.grab) {
+    h.grab.d = stretched(h.grab.d); // spring back from where the skin is, not the fingers
+    springs.push(h.grab);
+  }
   h.grab = null;
+}
+
+/** Where the skin actually is for a pull of d: it follows the fingers, then resists. */
+function stretched(d) {
+  const fw = face?.width ?? 0.3;
+  const L = len(d), a = STRETCH * fw, b = MAX_STRETCH * fw;
+  if (L <= a) return d;
+  const k = (a + (b - a) * Math.tanh((L - a) / (b - a))) / L;
+  return [d[0] * k, d[1] * k];
 }
 
 /** Keep a grab point stuck to the face as the head moves. */
@@ -455,7 +478,7 @@ function activePulls() {
  * but stopping short of a stiff part (unless that's the part being pulled).
  */
 function backLength(g, r) {
-  const L = len(g.d), max = 1.5 * r;
+  const L = len(g.d), max = 1.3 * r;
   if (!face?.geom || L < 1e-6) return max;
   const n = [g.d[0] / L, g.d[1] / L], step = r / 10, margin = 0.05 * face.width;
   for (let k = 1; k * step <= max + margin; k++) {
@@ -470,10 +493,10 @@ function render() {
   const pulls = activePulls();
   const grabAt = new Float32Array(MAX_PULLS * 2), pull = new Float32Array(MAX_PULLS * 2);
   const radius = new Float32Array(MAX_PULLS).fill(1), back = new Float32Array(MAX_PULLS).fill(1);
-  const r = 0.3 * (face?.width ?? 0.3); // size of the grabbed patch of skin
+  const r = 0.34 * (face?.width ?? 0.3); // size of the grabbed patch of skin
   pulls.forEach((g, i) => {
     grabAt.set(g.g, i * 2);
-    pull.set(g.d, i * 2);
+    pull.set(stretched(g.d), i * 2);
     radius[i] = r;
     back[i] = backLength(g, r);
   });
@@ -524,4 +547,5 @@ window.facePullTest = {
     release(hands.get("test"));
     hands.delete("test");
   },
+  faceWidth: () => face?.width,
 };

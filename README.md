@@ -25,7 +25,7 @@ Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
 ## Face Pull
 
-Open `face-pull.html` (or the link in the eye tracker panel). Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull: the skin stretches with your fingers. Let go and it springs back with a wobble. Pull too far and it slips. Both hands work. **Stiffness** and **Wobble** change how the skin behaves; **H** hides the panel.
+Open `face-pull.html` (or the link in the eye tracker panel). Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull: the skin stretches with your fingers, about as far as real skin would (a quarter of your face width), then resists. Let go and it springs back with a wobble. Keep pulling and it slips out of your fingers. Both hands work. **Stiffness** and **Wobble** change how the skin behaves; **H** hides the panel.
 
 How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head, and the panel names the part you're pulling. A WebGL shader stretches the skin like a rubber tent: the skin behind the grab point stretches toward the fingers while the rest of the face stays attached. Pixels only move along the pull and keep their order, so the image never folds. Only face pixels move (the face outline is a mask), so the background stays still; your hands are drawn on top unwarped. Released pulls follow a damped spring.
 
