@@ -3,45 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Face Pull</title>
-  <link rel="stylesheet" href="style.css?v=11" />
+  <title>Face pull · Mirror Lab</title>
+  <!-- This page moved into the single Mirror Lab app. -->
+  <meta http-equiv="refresh" content="0; url=./#pull" />
+  <link rel="canonical" href="./#pull" />
 </head>
-<body class="pull">
-  <!-- The warped camera image -->
-  <canvas id="view"></canvas>
-  <video id="video" class="offscreen" playsinline muted></video>
-
-  <aside id="panel">
-    <h1>Face Pull <span class="version">v11</span></h1>
-    <p id="status">Click <b>Start camera</b>, then pinch your cheek and pull.</p>
-
-    <div class="buttons">
-      <button id="btnStart">Start camera</button>
-    </div>
-
-    <label>Stiffness
-      <input type="range" id="rngStiff" min="30" max="400" step="10" value="140" />
-    </label>
-    <label>Wobble
-      <input type="range" id="rngWobble" min="0" max="0.9" step="0.05" value="0.5" />
-    </label>
-    <label>Stretch limit
-      <input type="range" id="rngLimit" min="0.15" max="0.7" step="0.05" value="0.25" />
-    </label>
-
-    <dl class="stats">
-      <dt>Face</dt><dd id="faceState">–</dd>
-      <dt>Hands</dt><dd id="handState">–</dd>
-      <dt>FPS</dt><dd id="fps">–</dd>
-    </dl>
-    <p class="hint">
-      Pinch your cheek, chin or nose with thumb + index finger and pull.
-      Let go and it springs back. Pull past the stretch limit and it slips out of your fingers. Both hands work.
-      Press <b>H</b> to hide this panel.
-    </p>
-    <p><a href="./">← Eye tracker</a> · <a href="body-parts.html">Body Parts</a></p>
-  </aside>
-
-  <script type="module" src="face-pull.js?v=11"></script>
+<body>
+  <p><a href="./#pull">Face pull is now part of Mirror Lab. Open it here.</a></p>
+  <script>location.replace("./#pull");</script>
 </body>
 </html>

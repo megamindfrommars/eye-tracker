@@ -3,34 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Body Parts</title>
-  <link rel="stylesheet" href="style.css?v=8" />
+  <title>Body parts · Mirror Lab</title>
+  <!-- This page moved into the single Mirror Lab app. -->
+  <meta http-equiv="refresh" content="0; url=./#parts" />
+  <link rel="canonical" href="./#parts" />
 </head>
-<body class="pull parts-page">
-  <video id="video" class="offscreen" playsinline muted></video>
-  <!-- Coloured part labels, drawn over the camera image -->
-  <canvas id="parts"></canvas>
-  <!-- Name tag that follows your fingertip or mouse -->
-  <div id="tag" hidden></div>
-
-  <aside id="panel">
-    <h1>Body Parts <span class="version">v8</span></h1>
-    <p id="status">Click <b>Start camera</b>. Point at a part of your face with your finger, or hover with the mouse.</p>
-
-    <div class="buttons">
-      <button id="btnStart">Start camera</button>
-    </div>
-
-    <label>Colour strength
-      <input type="range" id="rngOpacity" min="0" max="1" step="0.05" value="0.55" />
-    </label>
-
-    <p class="pointing">Pointing at: <b id="pointing">–</b></p>
-    <ul id="legend"></ul>
-    <p class="hint">Click a part in the list to spotlight it. Press <b>H</b> to hide this panel.</p>
-    <p><a href="./">← Eye tracker</a> · <a href="face-pull.html">Face Pull</a></p>
-  </aside>
-
-  <script type="module" src="body-parts.js?v=8"></script>
+<body>
+  <p><a href="./#parts">Body parts is now part of Mirror Lab. Open it here.</a></p>
+  <script>location.replace("./#parts");</script>
 </body>
 </html>

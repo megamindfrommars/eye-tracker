@@ -27,7 +27,7 @@ export const PART_INFO = [
   { name: "Arms & body", color: [170, 220, 60] },
   { name: "Clothes", color: [80, 110, 220] },
   { name: "Hands", color: [255, 240, 60] },
-  { name: "Glasses & accessories", color: [180, 180, 180] },
+  { name: "Accessories", color: [180, 180, 180] },
   { name: "Face", color: [255, 200, 150] },
 ];
 

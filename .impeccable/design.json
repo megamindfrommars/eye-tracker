@@ -1,0 +1,376 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-09T19:59:54Z",
+  "title": "Design System: Mirror Lab",
+  "extensions": {
+    "colorMeta": {
+      "chart": {
+        "role": "neutral",
+        "displayName": "Chart White",
+        "canonical": "#f6f7f4",
+        "tonalRamp": [
+          "#22231f",
+          "#3d3f39",
+          "#5b5e56",
+          "#7c8076",
+          "#a0a499",
+          "#c4c8bd",
+          "#e4e7e0",
+          "#f6f7f4"
+        ]
+      },
+      "chart-press": {
+        "role": "neutral",
+        "displayName": "Chart Pressed",
+        "canonical": "#e4e7e0",
+        "tonalRamp": [
+          "#22231f",
+          "#3d3f39",
+          "#5b5e56",
+          "#7c8076",
+          "#a0a499",
+          "#c4c8bd",
+          "#e4e7e0",
+          "#f6f7f4"
+        ]
+      },
+      "ink": {
+        "role": "primary",
+        "displayName": "Optotype Ink",
+        "canonical": "#121314",
+        "tonalRamp": [
+          "#121314",
+          "#34383b",
+          "#4b5054",
+          "#70756f",
+          "#969b95",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#4b5054",
+        "tonalRamp": [
+          "#121314",
+          "#34383b",
+          "#4b5054",
+          "#70756f",
+          "#969b95",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef"
+        ]
+      },
+      "ink-faint": {
+        "role": "neutral",
+        "displayName": "Faint Ink",
+        "canonical": "#70756f",
+        "tonalRamp": [
+          "#121314",
+          "#34383b",
+          "#4b5054",
+          "#70756f",
+          "#969b95",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Rule Grey",
+        "canonical": "#cdd1ca",
+        "tonalRamp": [
+          "#22231f",
+          "#3d3f39",
+          "#5b5e56",
+          "#7c8076",
+          "#a0a499",
+          "#cdd1ca",
+          "#e4e7e0",
+          "#f6f7f4"
+        ]
+      },
+      "red": {
+        "role": "secondary",
+        "displayName": "Duochrome Red",
+        "canonical": "#d4202c",
+        "tonalRamp": [
+          "#3d0a0e",
+          "#6b1118",
+          "#9c1822",
+          "#d4202c",
+          "#e5565f",
+          "#ee8c92",
+          "#f6c0c3",
+          "#fcebec"
+        ]
+      },
+      "green": {
+        "role": "tertiary",
+        "displayName": "Duochrome Green",
+        "canonical": "#18773f",
+        "tonalRamp": [
+          "#082613",
+          "#0f4525",
+          "#18773f",
+          "#2c9a58",
+          "#5cb77f",
+          "#91d0a8",
+          "#c4e6d1",
+          "#ecf7f0"
+        ]
+      },
+      "amber": {
+        "role": "tertiary",
+        "displayName": "Caution Amber",
+        "canonical": "#9a5600",
+        "tonalRamp": [
+          "#2e1a00",
+          "#5c3300",
+          "#9a5600",
+          "#c27414",
+          "#dc9843",
+          "#eabb7f",
+          "#f4dbb9",
+          "#fcf3e6"
+        ]
+      },
+      "night": {
+        "role": "neutral",
+        "displayName": "Lights Down",
+        "canonical": "#0c0d0d",
+        "tonalRamp": [
+          "#0c0d0d",
+          "#1d1f1e",
+          "#3a3d3b",
+          "#5a5e5b",
+          "#7e837e",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef"
+        ]
+      },
+      "night-text": {
+        "role": "neutral",
+        "displayName": "Night Text",
+        "canonical": "#b9beb6",
+        "tonalRamp": [
+          "#0c0d0d",
+          "#1d1f1e",
+          "#3a3d3b",
+          "#5a5e5b",
+          "#7e837e",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef"
+        ]
+      },
+      "mark-white": {
+        "role": "neutral",
+        "displayName": "Mark White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "#1d1f1e",
+          "#3a3d3b",
+          "#5a5e5b",
+          "#7e837e",
+          "#b9beb6",
+          "#dcdfd9",
+          "#f1f2ef",
+          "#ffffff"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "reading": {
+        "displayName": "Reading",
+        "purpose": "Ladder values, read from across the room. Capitals only; steps 36, 26, 20, 16 px."
+      },
+      "wordmark": {
+        "displayName": "Wordmark",
+        "purpose": "The product name."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Dock heading, tabs and buttons."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Status text and option labels."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "The label beside each reading, slider captions, hints."
+      },
+      "reading-2": {
+        "displayName": "Reading, line 2",
+        "purpose": "Second ladder line."
+      },
+      "reading-3": {
+        "displayName": "Reading, line 3",
+        "purpose": "Third ladder line."
+      },
+      "reading-4": {
+        "displayName": "Reading, line 4",
+        "purpose": "Fourth ladder line."
+      },
+      "tag": {
+        "displayName": "Tag",
+        "purpose": "The fingertip name tag."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Status line, slider captions, legend rows."
+      },
+      "button-big": {
+        "displayName": "Big button",
+        "purpose": "Turn on camera."
+      }
+    },
+    "shadows": [
+      {
+        "name": "lift",
+        "value": "0 12px 32px rgba(0,0,0,0.3), 0 2px 6px rgba(0,0,0,0.2)",
+        "purpose": "Every floating panel over the camera."
+      },
+      {
+        "name": "tag",
+        "value": "0 6px 16px rgba(0,0,0,0.3), 0 1px 3px rgba(0,0,0,0.2)",
+        "purpose": "The name tag that follows the fingertip."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Panels fading out and in, lights going down."
+      },
+      {
+        "name": "panel-fade",
+        "value": "0.25s",
+        "purpose": "Chrome hides for a test or when H is pressed."
+      },
+      {
+        "name": "control",
+        "value": "0.15s",
+        "purpose": "Button and tab hover."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "compact-chip",
+        "value": "1120px"
+      },
+      {
+        "name": "small",
+        "value": "800px"
+      },
+      {
+        "name": "phone",
+        "value": "560px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Reading ladder",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "An instrument's readings, largest first, like an eye chart. The red rule sits under the main line.",
+      "html": "<dl class=\"ds-ladder\"><div class=\"ds-line\"><dt>Typical error</dt><dd>112 PX</dd></div><div class=\"ds-line\"><dt>Head position</dt><dd class=\"ds-ok\">OK</dd></div><div class=\"ds-line\"><dt>Eyes</dt><dd>OPEN</dd></div><div class=\"ds-line\"><dt>Blinks</dt><dd>14</dd></div></dl>",
+      "css": ".ds-ladder { width: 304px; margin: 0; padding: 16px; border-radius: 6px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); box-shadow: 0 12px 32px rgba(0,0,0,.3), 0 2px 6px rgba(0,0,0,.2); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; } .ds-line { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; column-gap: 12px; padding: 5px 0; } .ds-line dd { grid-area: 1 / 1; margin: 0; font-family: 'Optician Sans', 'Segoe UI', system-ui, sans-serif; line-height: 1; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; } .ds-line dt { grid-area: 1 / 2; color: var(--ink-soft, #4b5054); font-size: 12px; text-align: right; } .ds-line:nth-child(1) dd { font-size: 36px; } .ds-line:nth-child(2) dd { font-size: 26px; } .ds-line:nth-child(3) dd { font-size: 20px; } .ds-line:nth-child(4) dd { font-size: 16px; } .ds-line:first-child { margin-bottom: 5px; padding-bottom: 9px; border-bottom: 2px solid var(--red, #d4202c); } .ds-ok { color: var(--green, #18773f); }"
+    },
+    {
+      "name": "Instrument tabs",
+      "kind": "nav",
+      "refersTo": "tab",
+      "description": "Wordmark and the three instruments. The current one is reversed.",
+      "html": "<nav class=\"ds-bar\"><span class=\"ds-wordmark\">Mirror Lab</span><a class=\"ds-tab\" href=\"#\" aria-current=\"page\"><svg class=\"ds-icon\" viewBox=\"0 0 24 24\"><path d=\"M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12Z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/></svg><span>Eye tracking</span><kbd>1</kbd></a><a class=\"ds-tab\" href=\"#\"><span>Face pull</span><kbd>2</kbd></a><a class=\"ds-tab\" href=\"#\"><span>Body parts</span><kbd>3</kbd></a></nav>",
+      "css": ".ds-bar { display: inline-flex; align-items: center; gap: 4px; padding: 5px; border-radius: 6px; background: var(--chart, #f6f7f4); box-shadow: 0 12px 32px rgba(0,0,0,.3), 0 2px 6px rgba(0,0,0,.2); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; } .ds-wordmark { padding: 3px 12px 0 11px; font: 400 20px/1 'Optician Sans', 'Segoe UI', system-ui, sans-serif; letter-spacing: .06em; text-transform: uppercase; color: var(--ink, #121314); white-space: nowrap; } .ds-tab { display: flex; align-items: center; gap: 8px; min-height: 38px; padding: 0 10px; border-radius: 4px; color: var(--ink, #121314); font-weight: 600; text-decoration: none; white-space: nowrap; transition: background .15s; } .ds-tab:hover { background: var(--chart-press, #e4e7e0); } .ds-tab[aria-current] { background: var(--ink, #121314); color: var(--chart, #f6f7f4); } .ds-tab:focus-visible { outline: 2px solid var(--red, #d4202c); outline-offset: 2px; } .ds-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; } .ds-tab kbd { min-width: 19px; padding: 3px 5px; border-radius: 3px; background: color-mix(in srgb, currentColor 13%, transparent); font: 600 11px/1 'Segoe UI', system-ui, sans-serif; text-align: center; }"
+    },
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one main action of an instrument, such as Calibrate.",
+      "html": "<button class=\"ds-btn ds-btn-primary\">Calibrate</button>",
+      "css": ".ds-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--ink, #121314); border-radius: 4px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); font: 600 14px/1.2 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: background .15s, color .15s, border-color .15s; } .ds-btn:active { translate: 0 1px; } .ds-btn:focus-visible { outline: 2px solid var(--red, #d4202c); outline-offset: 2px; } .ds-btn-primary { background: var(--ink, #121314); color: var(--chart, #f6f7f4); } .ds-btn-primary:hover { background: #34383b; }"
+    },
+    {
+      "name": "Outline button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Secondary actions, such as Test accuracy.",
+      "html": "<button class=\"ds-btn-outline\">Test accuracy</button>",
+      "css": ".ds-btn-outline { display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 8px 14px; border: 1.5px solid var(--ink, #121314); border-radius: 4px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); font: 600 14px/1.2 'Segoe UI', system-ui, sans-serif; cursor: pointer; transition: background .15s; } .ds-btn-outline:hover { background: var(--chart-press, #e4e7e0); } .ds-btn-outline:active { translate: 0 1px; } .ds-btn-outline:focus-visible { outline: 2px solid var(--red, #d4202c); outline-offset: 2px; }"
+    },
+    {
+      "name": "Quiet button",
+      "kind": "button",
+      "refersTo": "button-outline",
+      "description": "Low-priority actions, such as Clear map.",
+      "html": "<button class=\"ds-btn-quiet\">Clear map</button>",
+      "css": ".ds-btn-quiet { min-height: 32px; padding: 4px 0; border: 0; background: transparent; color: var(--ink, #121314); font: 600 14px/1.2 'Segoe UI', system-ui, sans-serif; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; } .ds-btn-quiet:hover { text-decoration-thickness: 2px; } .ds-btn-quiet:focus-visible { outline: 2px solid var(--red, #d4202c); outline-offset: 2px; }"
+    },
+    {
+      "name": "Options and slider",
+      "kind": "input",
+      "refersTo": "panel",
+      "description": "Native checkboxes and range sliders in ink.",
+      "html": "<div class=\"ds-opts\"><label><input type=\"checkbox\" checked> Tracking marks</label><label><input type=\"checkbox\"> Heatmap</label><label class=\"ds-range\">Smoothing<input type=\"range\" min=\"0\" max=\"100\" value=\"50\"></label></div>",
+      "css": ".ds-opts { display: grid; grid-template-columns: 1fr 1fr; gap: 9px 12px; width: 304px; padding: 16px; border-radius: 6px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; } .ds-opts label { display: flex; align-items: center; gap: 8px; cursor: pointer; } .ds-opts input { accent-color: var(--ink, #121314); } .ds-opts input[type=checkbox] { width: 16px; height: 16px; margin: 0; } .ds-range { grid-column: 1 / -1; flex-direction: column; align-items: stretch !important; gap: 4px !important; color: var(--ink-soft, #4b5054); font-size: 12px; } .ds-range input { width: 100%; margin: 0; }"
+    },
+    {
+      "name": "Calibration target",
+      "kind": "custom",
+      "refersTo": "panel",
+      "description": "The point to look at during calibration and testing: a white ring with a red dot.",
+      "html": "<div class=\"ds-target-stage\"><div class=\"ds-target\"></div></div>",
+      "css": ".ds-target-stage { display: grid; place-items: center; width: 160px; height: 120px; border-radius: 6px; background: var(--night, #0c0d0d); } .ds-target { position: relative; width: 44px; height: 44px; border: 3px solid #fff; border-radius: 50%; } .ds-target::after { content: ''; position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--red, #d4202c); translate: -50% -50%; }"
+    },
+    {
+      "name": "Name tag",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Names the body part under the fingertip.",
+      "html": "<span class=\"ds-tag\">Left cheek</span>",
+      "css": ".ds-tag { display: inline-block; padding: 7px 10px 5px; border-radius: 4px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); box-shadow: 0 6px 16px rgba(0,0,0,.3), 0 1px 3px rgba(0,0,0,.2); font: 400 17px/1 'Optician Sans', 'Segoe UI', system-ui, sans-serif; letter-spacing: .04em; text-transform: uppercase; white-space: nowrap; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Exam Lane",
+    "overview": "Mirror Lab borrows from the optometrist's exam lane: a backlit chart, black optotype letters, the red and green of the duochrome test, and a room that dims when the test starts. The camera is the page. Everything else floats on it as chart-white panels with black ink, so the readings stay legible from across a lit room.\n\nThe world lends four things only: type, palette, density and one signature move. Navigation and controls are the platform's ordinary ones: links as tabs, buttons, checkboxes, range sliders.",
+    "keyCharacteristics": [
+      "The camera fills the window; panels sit at the edges so they never cover the face.",
+      "Readings stack from one large line down to small ones, like an eye chart.",
+      "Black on chart white, with red and green carrying meaning only.",
+      "Testing turns the lights down: the camera dims and the panels leave."
+    ],
+    "rules": [
+      {
+        "name": "The Meaning Rule",
+        "body": "Red, green and amber never decorate. Each appears only where it tells the operator something, and always beside a word that says the same thing.",
+        "section": "colors"
+      },
+      {
+        "name": "The Ladder Rule",
+        "body": "A reading ladder steps down 36, 26, 20, 16 px. The most important reading is always the first line. A value that is too long shrinks to fit; it never wraps.",
+        "section": "typography"
+      }
+    ],
+    "dos": [
+      "Do keep the face clear: new controls go in the dock, not over the stage.",
+      "Do pair every colour state with a word.",
+      "Do give a new instrument a ladder whose first line is its main reading."
+    ],
+    "donts": [
+      "Don't add colours beyond the duochrome pair and amber.",
+      "Don't set long text in Optician Sans; it is for short readings in capitals.",
+      "Don't use blur, glass or glow on panels."
+    ]
+  }
+}

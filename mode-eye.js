@@ -1,12 +1,10 @@
-import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=8";
-import { HAND_BONES, handPointer } from "./hand.js?v=8";
+// Eye tracking: where on the screen you are looking, from the webcam.
+// Calibrate by following a target; a small model then maps eye features to
+// screen positions. Test accuracy measures how far off it is.
 
-const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-const FACE_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
-const HAND_MODEL =
-  "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep } from "./core.js?v=12";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=12";
+import { HAND_BONES, handPointer } from "./hand.js?v=12";
 
 // A blink is a blink score well above your normal resting score.
 // Resting scores differ per face (and rise when looking down), so it adapts.
@@ -15,21 +13,22 @@ const SETTLE_MS = 800; // time to let the eyes land on a target before sampling
 const SAMPLE_MS = 1200; // how long to sample each target
 const MAX_CLICK_POINTS = 40; // how many click-calibration points to remember
 
-const $ = (id) => document.getElementById(id);
-const video = $("video"), overlay = $("overlay"), octx = overlay.getContext("2d");
+const RED = "#d4202c", WHITE = "#fff", INK = "#121314";
+
 const heat = $("heatmap"), hctx = heat.getContext("2d");
 const zoom = $("eyeZoom"), zctx = zoom.getContext("2d");
 const gazeEl = $("gaze"), targetEl = $("target"), handEl = $("hand");
 
-let fileset = null, faceLm = null, handLm = null, handLoading = false;
-let lastVideoTime = -1;
+let active = false;
 let latest = null; // most recent face result or null when no face
 let recent = []; // last ~0.6 s of open-eye features, for click learning
 let collector = null; // array that calibration pushes samples into
 let busy = false; // calibrating or testing
+let cancelled = false; // Esc was pressed during a run
+let showingResults = false; // test results are on screen
 let blinkCount = 0, wasClosed = false, blinkBase = 0.2;
 let closedFrames = 0, openFrames = 0; // counted during calibration
-let frames = 0, fpsT = performance.now();
+let handLoading = false, pinching = false;
 
 // Training data, kept so click-calibration can add to it.
 const calib = { X: [], Y: [], groups: [], clickIds: [], head: null };
@@ -38,71 +37,49 @@ let clickN = 0;
 const model = new GazeModel();
 const smoother = new GazeSmoother(+$("rngSmooth").value);
 const handSmoother = new GazeSmoother(0.6);
-let pinching = false;
 
-const setStatus = (html) => ($("status").innerHTML = html);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const status = (html) => say("eye", html);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-// ---------- Setup ----------
+targetEl.style.setProperty("--sample", `${SAMPLE_MS}ms`);
+sizeCanvas(heat, hctx);
+addEventListener("resize", () => sizeCanvas(heat, hctx)); // clears the map, as it no longer lines up
 
-function resizeHeatmap() {
-  const dpr = devicePixelRatio || 1;
-  heat.width = innerWidth * dpr;
-  heat.height = innerHeight * dpr;
-  hctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+// ---------- Opening and closing the instrument ----------
+
+function enter() {
+  active = true;
+  toggleButtons(!busy);
+  gazeEl.hidden = !model.trained;
+  if (!model.trained) status("Sit an arm's length away with light on your face, then press <b>Calibrate</b>.");
+  if ($("chkHand").checked) loadHands();
+  lights();
 }
-addEventListener("resize", resizeHeatmap);
-resizeHeatmap();
 
-async function start() {
-  $("btnStart").disabled = true;
-  try {
-    setStatus("Loading face model…");
-    fileset = await FilesetResolver.forVisionTasks(WASM_URL);
-    faceLm = await FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: FACE_MODEL, delegate: "GPU" },
-      runningMode: "VIDEO",
-      numFaces: 1,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: true,
-    });
+function leave() {
+  active = false;
+  if (busy) cancelled = true;
+  gazeEl.hidden = handEl.hidden = true;
+  clearOverlay();
+  lights();
+}
 
-    setStatus("Asking for camera access…");
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 }, facingMode: "user" },
-      audio: false,
-    });
-    await video.play();
-    overlay.width = video.videoWidth;
-    overlay.height = video.videoHeight;
-    // Match the preview box to the camera's shape so the drawing lines up with the video.
-    document.querySelector(".preview").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
-
-    $("btnCalibrate").disabled = false;
-    $("chkHand").disabled = false;
-    setStatus("Camera on. Sit about an arm's length away, then click <b>Calibrate</b>.");
-    if ($("chkHand").checked) loadHands();
-    requestAnimationFrame(loop);
-  } catch (err) {
-    console.error(err);
-    $("btnStart").disabled = false;
-    setStatus(`Could not start: ${err.message}`);
-  }
+/** The camera dims while a test runs or its results show, and a little under the heatmap. */
+function lights() {
+  const down = active && (busy || showingResults);
+  document.body.classList.toggle("lights-down", down);
+  document.body.classList.toggle("lights-half", active && !down && $("chkHeatmap").checked);
+  document.body.classList.toggle("testing", active && busy);
 }
 
 async function loadHands() {
-  if (handLm || handLoading || !fileset) return;
+  if (models.hands || handLoading) return;
   handLoading = true;
   try {
-    handLm = await HandLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: HAND_MODEL, delegate: "GPU" },
-      runningMode: "VIDEO",
-      numHands: 1,
-    });
+    await loadModel("hands");
   } catch (err) {
     console.error(err);
-    setStatus(`Could not load hand model: ${err.message}`);
+    status(`Could not load the hand model: ${err.message}. Check your connection and switch <b>Pinch to click</b> on again.`);
     $("chkHand").checked = false;
   }
   handLoading = false;
@@ -110,26 +87,23 @@ async function loadHands() {
 
 // ---------- Per-frame loop ----------
 
-function loop() {
-  requestAnimationFrame(loop);
-  if (video.currentTime === lastVideoTime) return;
-  lastVideoTime = video.currentTime;
+function frame(t, fresh) {
+  if (!fresh) return;
   const now = performance.now();
+  clearOverlay();
+  trackFace(detect("face", now), now);
 
-  octx.clearRect(0, 0, overlay.width, overlay.height);
-  countFps(now);
-  trackFace(faceLm.detectForVideo(video, now), now);
-
-  const handOn = $("chkHand").checked && handLm;
+  const handOn = $("chkHand").checked && !!models.hands;
   handEl.hidden = !handOn;
-  if (handOn) trackHand(handLm.detectForVideo(video, now), now);
+  if (handOn) trackHand(detect("hands", now), now);
 }
 
 function trackFace(res, now) {
-  const lm = res.faceLandmarks?.[0];
+  const lm = res?.faceLandmarks?.[0];
   if (!lm || lm.length < 478) {
     latest = null;
-    $("position").textContent = "No face";
+    setReading("position", "NO FACE", "bad", "Face the camera");
+    setReading("eyes", "—");
     zctx.clearRect(0, 0, zoom.width, zoom.height);
     return;
   }
@@ -139,13 +113,13 @@ function trackFace(res, now) {
   latest = extractFeatures(lm, matrix, blend, video.videoWidth, video.videoHeight);
   const closed = latest.blink > Math.max(BLINK_MIN, blinkBase + BLINK_MARGIN);
   if (!closed) blinkBase += 0.02 * (latest.blink - blinkBase);
-  $("eyes").textContent = `${closed ? "closed" : "open"} (${latest.blink.toFixed(2)})`;
+  setReading("eyes", closed ? "CLOSED" : "OPEN", closed ? "warn" : "");
   if (busy) closed ? closedFrames++ : openFrames++;
 
-  if (closed && !wasClosed) $("blinks").textContent = ++blinkCount;
+  if (closed && !wasClosed) setReading("blinks", String(++blinkCount));
   wasClosed = closed;
 
-  drawEyes(lm, closed);
+  if ($("chkMarks").checked && !busy) drawEyes(lm, closed);
   drawEyeZoom(lm, closed);
   showPosition(latest.head);
   if (closed) return;
@@ -158,19 +132,19 @@ function trackFace(res, now) {
     const [rx, ry] = model.predict(latest.features);
     const [x, y] = smoother.update(clamp(rx, 0, innerWidth), clamp(ry, 0, innerHeight), now);
     gazeEl.style.transform = `translate(${x}px, ${y}px)`;
-    if ($("chkHeatmap").checked && !busy) paintHeat(x, y);
+    if ($("chkHeatmap").checked && !busy && !showingResults) paintHeat(x, y);
   }
 }
 
 function trackHand(res, now) {
-  const lm = res.landmarks?.[0];
+  const lm = res?.landmarks?.[0];
   if (!lm) {
     handEl.classList.add("lost");
     pinching = false;
     return;
   }
   handEl.classList.remove("lost");
-  drawHand(lm);
+  if ($("chkMarks").checked && !busy) drawHand(lm);
 
   const p = handPointer(lm);
   const [x, y] = handSmoother.update(p.x * innerWidth, p.y * innerHeight, now);
@@ -178,65 +152,63 @@ function trackHand(res, now) {
   handEl.classList.toggle("pinch", p.pinch);
 
   if (p.pinch && !pinching) {
-    // Pinch = click whatever is under the hand cursor.
-    const el = document.elementFromPoint(x, y);
-    if (el && el !== document.body && el !== heat) el.click();
-    ripple(x, y, "#4fc3ff");
+    // Pinch = click the control under the hand pointer.
+    document.elementFromPoint(x, y)?.closest(".chrome button, .chrome a, .chrome label")?.click();
+    ripple(x, y);
   }
   pinching = p.pinch;
 }
 
 /** Tell the user if they've moved away from where they calibrated. */
 function showPosition(head) {
-  let msg = "OK";
-  if (head.scale < 0.035) msg = "Too far: move closer";
-  else if (head.scale > 0.1) msg = "Too close: move back";
-  else if (Math.abs(head.x - 0.5) > 0.2 || Math.abs(head.y - 0.5) > 0.25) msg = "Centre your face";
-  if (calib.head && model.trained && msg === "OK") {
+  let value = "OK", label = "Position";
+  if (head.scale < 0.035) [value, label] = ["TOO FAR", "Move closer"];
+  else if (head.scale > 0.1) [value, label] = ["TOO CLOSE", "Move back"];
+  else if (Math.abs(head.x - 0.5) > 0.2 || Math.abs(head.y - 0.5) > 0.25) [value, label] = ["OFF CENTRE", "Centre your face"];
+  else if (calib.head && model.trained) {
     const moved =
       Math.abs(head.x - calib.head.x) > 0.06 ||
       Math.abs(head.y - calib.head.y) > 0.06 ||
       Math.abs(head.scale / calib.head.scale - 1) > 0.15;
-    if (moved) msg = "You moved: return to your calibration position or re-calibrate";
+    if (moved) [value, label] = ["MOVED", "Return or recalibrate"];
   }
-  const el = $("position");
-  el.textContent = msg;
-  el.className = msg === "OK" ? "ok" : "warn";
+  setReading("position", value, value === "OK" ? "ok" : "warn", label);
 }
 
-function countFps(now) {
-  frames++;
-  if (now - fpsT > 1000) {
-    $("fps").textContent = Math.round((frames * 1000) / (now - fpsT));
-    frames = 0;
-    fpsT = now;
-  }
-}
+// ---------- Tracking marks ----------
 
-function drawEyes(lm, closed) {
-  const W = overlay.width, H = overlay.height;
-  for (const eye of Object.values(EYES)) {
-    octx.fillStyle = "rgba(120, 200, 255, 0.9)";
-    for (const i of [eye.outer, eye.inner, eye.top, eye.bottom]) {
-      octx.beginPath();
-      octx.arc(lm[i].x * W, lm[i].y * H, 3, 0, Math.PI * 2);
-      octx.fill();
-    }
-    const c = lm[eye.iris], ring = lm[eye.irisRing[0]];
-    const r = Math.hypot((ring.x - c.x) * W, (ring.y - c.y) * H);
-    octx.strokeStyle = closed ? "#ff5050" : "#4fff9a";
-    octx.lineWidth = 2;
+/** A ring that reads on any background: dark underlay, then the colour. */
+function ring(x, y, r, color) {
+  for (const [w, c] of [[4, "rgba(0, 0, 0, 0.55)"], [2, color]]) {
+    octx.lineWidth = w;
+    octx.strokeStyle = c;
     octx.beginPath();
-    octx.arc(c.x * W, c.y * H, r, 0, Math.PI * 2);
+    octx.arc(x, y, r, 0, Math.PI * 2);
     octx.stroke();
   }
 }
 
-/** Close-up of both eyes, so you can check the circles sit on your irises. */
+/** Iris rings and eye corners, drawn on the full-screen camera image. */
+function drawEyes(lm, closed) {
+  for (const eye of Object.values(EYES)) {
+    for (const i of [eye.outer, eye.inner, eye.top, eye.bottom]) {
+      const [x, y] = toScreen(lm[i].x, lm[i].y);
+      octx.fillStyle = "rgba(0, 0, 0, 0.55)";
+      octx.fillRect(x - 3, y - 3, 6, 6);
+      octx.fillStyle = WHITE;
+      octx.fillRect(x - 2, y - 2, 4, 4);
+    }
+    const [cx, cy] = toScreen(lm[eye.iris].x, lm[eye.iris].y);
+    const [rx, ry] = toScreen(lm[eye.irisRing[0]].x, lm[eye.irisRing[0]].y);
+    ring(cx, cy, Math.hypot(rx - cx, ry - cy), closed ? RED : WHITE);
+  }
+}
+
+/** Close-up of both eyes, so you can check the rings sit on your irises. */
 function drawEyeZoom(lm, closed) {
   const W = video.videoWidth, H = video.videoHeight;
   const half = zoom.width / 2, zh = zoom.height;
-  // The right eye is on the left of the camera image; the canvas is mirrored like the preview.
+  // The right eye is on the left of the camera image; the canvas is mirrored like the camera.
   [EYES.right, EYES.left].forEach((eye, k) => {
     const a = lm[eye.outer], b = lm[eye.inner];
     const cx = ((a.x + b.x) / 2) * W, cy = ((a.y + b.y) / 2) * H;
@@ -248,44 +220,44 @@ function drawEyeZoom(lm, closed) {
     const map = (p) => [dx + ((p.x * W - sx) / sw) * half, ((p.y * H - sy) / sh) * zh];
     const [ix, iy] = map(lm[eye.iris]);
     const [rx, ry] = map(lm[eye.irisRing[0]]);
-    zctx.strokeStyle = closed ? "#ff5050" : "#4fff9a";
-    zctx.lineWidth = 2;
+    zctx.strokeStyle = closed ? RED : WHITE;
+    zctx.lineWidth = 3;
     zctx.beginPath();
     zctx.arc(ix, iy, Math.hypot(rx - ix, ry - iy), 0, Math.PI * 2);
     zctx.stroke();
     zctx.fillStyle = zctx.strokeStyle;
-    zctx.fillRect(ix - 2, iy - 2, 4, 4);
+    zctx.fillRect(ix - 3, iy - 3, 6, 6);
   });
-  zctx.fillStyle = "#101114";
+  zctx.fillStyle = INK;
   zctx.fillRect(half - 1, 0, 2, zh); // divider
 }
 
 function drawHand(lm) {
-  const W = overlay.width, H = overlay.height;
-  octx.strokeStyle = "#4fc3ff";
-  octx.lineWidth = 3;
-  for (const [a, b] of HAND_BONES) {
+  for (const [w, c] of [[5, "rgba(0, 0, 0, 0.45)"], [2, WHITE]]) {
+    octx.lineWidth = w;
+    octx.strokeStyle = c;
     octx.beginPath();
-    octx.moveTo(lm[a].x * W, lm[a].y * H);
-    octx.lineTo(lm[b].x * W, lm[b].y * H);
+    for (const [a, b] of HAND_BONES) {
+      octx.moveTo(...toScreen(lm[a].x, lm[a].y));
+      octx.lineTo(...toScreen(lm[b].x, lm[b].y));
+    }
     octx.stroke();
   }
 }
 
 function paintHeat(x, y) {
-  const g = hctx.createRadialGradient(x, y, 0, x, y, 40);
-  g.addColorStop(0, "rgba(255, 120, 40, 0.08)");
-  g.addColorStop(1, "rgba(255, 120, 40, 0)");
+  const g = hctx.createRadialGradient(x, y, 0, x, y, 44);
+  g.addColorStop(0, "rgba(232, 48, 60, 0.1)");
+  g.addColorStop(1, "rgba(232, 48, 60, 0)");
   hctx.fillStyle = g;
-  hctx.fillRect(x - 40, y - 40, 80, 80);
+  hctx.fillRect(x - 44, y - 44, 88, 88);
 }
 
-function ripple(x, y, color) {
+function ripple(x, y) {
   const d = document.createElement("div");
   d.className = "ripple";
   d.style.left = `${x}px`;
   d.style.top = `${y}px`;
-  d.style.borderColor = color;
   document.body.append(d);
   setTimeout(() => d.remove(), 600);
 }
@@ -304,34 +276,47 @@ const CALIB_POINTS = [
 ];
 const TEST_POINTS = [[0.2, 0.2], [0.8, 0.2], [0.5, 0.4], [0.2, 0.8], [0.8, 0.8], [0.5, 0.65]];
 
-/** Show the target at each point and collect feature samples there. */
+/**
+ * Show the target at each point and collect feature samples there.
+ * Returns null if the run was cancelled (Esc, or leaving the instrument).
+ */
 async function runTargets(points) {
   const out = [];
   busy = true;
-  document.body.classList.add("calibrating");
+  cancelled = false;
+  showingResults = false;
+  gazeEl.hidden = true;
+  lights();
   targetEl.hidden = false;
   for (const [x, y] of points) {
     targetEl.classList.remove("collecting");
     targetEl.style.left = `${x}px`;
     targetEl.style.top = `${y}px`;
     await sleep(SETTLE_MS);
+    if (cancelled) break;
     targetEl.classList.add("collecting");
     collector = [];
     await sleep(SAMPLE_MS);
+    if (cancelled) break;
     out.push({ x, y, samples: cleanSamples(collector) });
     collector = null;
   }
+  collector = null;
   targetEl.hidden = true;
-  document.body.classList.remove("calibrating");
+  targetEl.classList.remove("collecting");
   busy = false;
-  return out;
+  gazeEl.hidden = !active || !model.trained;
+  lights();
+  toggleButtons(true);
+  return cancelled ? null : out;
 }
 
 async function calibrate() {
-  if (!latest) return setStatus("No face found. Face the camera and try again.");
+  if (busy) return;
+  if (!latest) return status("No face found. Face the camera, then press <b>Calibrate</b> again.");
   toggleButtons(false);
-  gazeEl.hidden = true;
-  setStatus("Calibrating… follow the dot with your eyes, keep your head still.");
+  clearMap();
+  status("Calibrating: follow the target with your eyes and keep your head still. <b>Esc</b> cancels.");
 
   closedFrames = openFrames = 0;
   const pts = toPx(CALIB_POINTS).sort(() => Math.random() - 0.5);
@@ -339,39 +324,41 @@ async function calibrate() {
   const sampler = setInterval(() => latest && heads.push(latest.head), 200);
   const results = await runTargets(pts);
   clearInterval(sampler);
+  if (!results) return status("Calibration cancelled. Press <b>Calibrate</b> to start again.");
 
-  calib.X = []; calib.Y = []; calib.groups = []; calib.clickIds = [];
+  const X = [], Y = [], groups = [];
   results.forEach((r, g) => {
     for (const f of r.samples) {
-      calib.X.push(f);
-      calib.Y.push([r.x, r.y]);
-      calib.groups.push(g);
+      X.push(f);
+      Y.push([r.x, r.y]);
+      groups.push(g);
     }
   });
-  toggleButtons(true);
   const missing = results.filter((r) => r.samples.length < 5).length;
   if (closedFrames > openFrames)
-    return setStatus("Calibration failed: your eyes were read as closed most of the time. Raise the camera or your screen so you look more straight at it, and try again.");
-  if (calib.X.length < 100 || missing > 2)
-    return setStatus("Too few samples (out of frame, or too dark?). Check the green circles are on your eyes and try again.");
+    return status("Calibration failed: your eyes read as closed most of the time. Raise the camera or screen so you look straight at it, then calibrate again.");
+  if (X.length < 100 || missing > 2 || !heads.length)
+    return status("Calibration failed: too few samples. Check the rings sit on your irises and the room is bright enough, then calibrate again.");
 
+  Object.assign(calib, { X, Y, groups, clickIds: [] });
   const avg = (k) => heads.reduce((s, h) => s + h[k], 0) / heads.length;
   calib.head = { x: avg("x"), y: avg("y"), scale: avg("scale") };
 
   const cv = model.fit(calib.X, calib.Y, calib.groups);
   smoother.reset();
-  gazeEl.hidden = false;
-  $("btnValidate").disabled = false;
-  $("error").textContent = `~${Math.round(cv)} px (estimate)`;
-  setStatus("Calibrated! Click <b>Test accuracy</b> to measure it. Clicking anywhere while looking at the mouse also teaches it.");
+  gazeEl.hidden = !active;
+  toggleButtons(true);
+  setReading("eyeError", `~${Math.round(cv)} PX`, "", "Gaze error, estimated");
+  status("Calibrated. Press <b>Test accuracy</b> to measure it. Clicking while you look at the mouse pointer also teaches it.");
 }
 
 async function validate() {
+  if (busy || !model.trained) return;
   toggleButtons(false);
-  hctx.clearRect(0, 0, innerWidth, innerHeight);
-  setStatus("Testing… look at each dot.");
+  clearMap();
+  status("Testing: look at each target. <b>Esc</b> cancels.");
   const results = await runTargets(toPx(TEST_POINTS).sort(() => Math.random() - 0.5));
-  toggleButtons(true);
+  if (!results) return status("Test cancelled.");
 
   const errs = [];
   for (const r of results) {
@@ -382,31 +369,34 @@ async function validate() {
     const my = preds.reduce((s, p) => s + p[1], 0) / preds.length;
     drawTestResult(r.x, r.y, mx, my, preds);
   }
-  if (!errs.length) return setStatus("No samples collected. Try again.");
+  if (!errs.length) return status("The test collected no samples. Face the camera and press <b>Test accuracy</b> again.");
   const mean = errs.reduce((a, b) => a + b, 0) / errs.length;
   const pct = (100 * mean) / Math.hypot(innerWidth, innerHeight);
-  $("error").textContent = `${Math.round(mean)} px (${pct.toFixed(1)}% of screen)`;
-  setStatus(
-    `Average error ${Math.round(mean)} px. On screen: yellow = where you looked, red = where it thought. ` +
-      `Small red clouds far from yellow = offset; big clouds = jitter.`
+  showingResults = true;
+  lights();
+  setReading("eyeError", `${Math.round(mean)} PX`, "", `Gaze error, ${pct.toFixed(1)}% of screen`);
+  status(
+    `Average error ${Math.round(mean)} px. White rings mark where you looked; red marks where it read your gaze. ` +
+      `<b>H</b> hides the panels, <b>Esc</b> brings the camera back.`
   );
 }
 
 /** Draw target, each prediction, and the average prediction for one test point. */
 function drawTestResult(tx, ty, mx, my, preds) {
-  hctx.fillStyle = "rgba(255, 80, 80, 0.25)";
+  hctx.fillStyle = "rgba(232, 48, 60, 0.35)";
   for (const [px, py] of preds) hctx.fillRect(px - 2, py - 2, 4, 4);
-  hctx.strokeStyle = "#ff5050";
+  hctx.strokeStyle = RED;
   hctx.lineWidth = 2;
   hctx.beginPath();
   hctx.moveTo(tx, ty);
   hctx.lineTo(mx, my);
   hctx.stroke();
-  hctx.fillStyle = "#ffd84f";
+  hctx.strokeStyle = WHITE;
+  hctx.lineWidth = 3;
   hctx.beginPath();
-  hctx.arc(tx, ty, 9, 0, Math.PI * 2);
-  hctx.fill();
-  hctx.fillStyle = "#ff5050";
+  hctx.arc(tx, ty, 11, 0, Math.PI * 2);
+  hctx.stroke();
+  hctx.fillStyle = RED;
   hctx.beginPath();
   hctx.arc(mx, my, 6, 0, Math.PI * 2);
   hctx.fill();
@@ -414,8 +404,8 @@ function drawTestResult(tx, ty, mx, my, preds) {
 
 /** Clicking while looking at the mouse pointer = one more calibration point. */
 function learnFromClick(e) {
-  if (!model.trained || busy || !$("chkLearn").checked || e.pointerType !== "mouse") return;
-  if (e.target.closest("#panel")) return;
+  if (!active || !model.trained || busy || !$("chkLearn").checked || e.pointerType !== "mouse") return;
+  if (e.target.closest(".chrome")) return;
   const now = performance.now();
   const feats = recent.filter((r) => now - r.t < 400).map((r) => r.f);
   if (feats.length < 3) return;
@@ -435,7 +425,7 @@ function learnFromClick(e) {
     calib.groups = calib.groups.filter((_, i) => keep[i]);
   }
   model.fit(calib.X, calib.Y, calib.groups, { crossValidate: false });
-  ripple(e.clientX, e.clientY, "#ffd84f");
+  ripple(e.clientX, e.clientY);
 }
 
 function toggleButtons(on) {
@@ -443,16 +433,46 @@ function toggleButtons(on) {
   $("btnValidate").disabled = !on || !model.trained;
 }
 
+/** Wipe the heatmap and any test results, and bring the camera back up. */
+function clearMap() {
+  hctx.clearRect(0, 0, innerWidth, innerHeight);
+  showingResults = false;
+  lights();
+}
+
 // ---------- UI wiring ----------
 
-$("btnStart").onclick = start;
 $("btnCalibrate").onclick = calibrate;
 $("btnValidate").onclick = validate;
-$("btnClearHeat").onclick = () => hctx.clearRect(0, 0, innerWidth, innerHeight);
+$("btnClearMap").onclick = clearMap;
 $("rngSmooth").oninput = (e) => (smoother.strength = +e.target.value);
-$("chkPreview").onchange = (e) => document.querySelector(".preview").classList.toggle("hidden", !e.target.checked);
+$("chkMarks").onchange = clearOverlay;
 $("chkHeatmap").onchange = (e) => {
-  if (e.target.checked && !model.trained) setStatus("The heatmap starts drawing after you <b>Calibrate</b>.");
+  if (e.target.checked && !model.trained) status("The heatmap starts drawing once you have calibrated.");
+  lights();
 };
-$("chkHand").onchange = (e) => e.target.checked && loadHands();
+$("chkHand").onchange = (e) => e.target.checked && active && loadHands();
 addEventListener("pointerdown", learnFromClick);
+
+export default {
+  id: "eye",
+  title: "Eye tracking",
+  intro: "Follows where you look on the screen. Turn on the camera, then calibrate.",
+  enter,
+  leave,
+  frame,
+  /** Keyboard shortcuts while this instrument is open. */
+  key(k) {
+    if (k === "c" && !$("btnCalibrate").disabled) calibrate();
+    else if (k === "t" && !$("btnValidate").disabled) validate();
+    else return false;
+    return true;
+  },
+  /** Esc: stop a run, or put the test results away. */
+  cancel() {
+    if (busy) cancelled = true;
+    else if (showingResults) clearMap();
+    else return false;
+    return true;
+  },
+};

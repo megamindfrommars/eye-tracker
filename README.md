@@ -1,6 +1,6 @@
-# Eye Tracker
+# Mirror Lab
 
-A webcam eye and hand tracker that runs in the browser. A red dot follows where you look on the screen. A blue dot follows your index finger; pinch thumb and finger together to click.
+Three webcam instruments in one browser page: eye tracking, a face you can pinch and pull, and a live map of your body parts. The camera starts once and stays on while you switch between them. Video never leaves your computer.
 
 **Live:** https://megamindfrommars.github.io/eye-tracker/
 
@@ -9,52 +9,65 @@ A webcam eye and hand tracker that runs in the browser. A red dot follows where 
 Browsers only allow camera access over `https` or `localhost`, so serve the folder locally:
 
 ```bash
-cd eye-tracker
 python3 -m http.server 8000
 ```
 
-Then open http://localhost:8000 in Chrome, Edge or Firefox.
+Then open http://localhost:8000 in Chrome, Edge or Firefox and click **Turn on camera**.
 
-1. Click **Start camera** and allow access.
-2. Check the eye close-up under the camera: the green circles should sit on your irises.
-3. Click **Calibrate**. Look at the yellow dot as it moves to 13 positions. Keep your head still.
-4. The red gaze dot now follows your eyes. Click **Test accuracy** to measure the error. The result is drawn on screen: yellow = where you looked, red = where the tracker thought.
-5. Click things while looking at the mouse pointer: each click teaches the tracker (**Learn from my clicks**).
-6. Turn on **Hand tracking** to steer a cursor with your finger and pinch to click.
-7. Turn on **Draw heatmap** to see where you looked most.
+## Keys
 
-## Face Pull
+| Key | What it does |
+|---|---|
+| `1` `2` `3` | Eye tracking, Face pull, Body parts |
+| `H` | Hide or show the panels |
+| `C` | Calibrate (Eye tracking) |
+| `T` | Test accuracy (Eye tracking) |
+| `Esc` | Cancel a calibration or test; bring the panels back |
 
-Open `face-pull.html` (or the link in the eye tracker panel). Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull: the skin forms a tent that peaks at your fingertips. Let go and it springs back with a wobble. Pull past the **Stretch limit** (a quarter of your face width by default, less next to an eye, the nose or the lips) and it slips out of your fingers. Both hands work. **Stiffness** and **Wobble** change how the skin behaves; **H** hides the panel.
+The panels sit at the edges so they stay off your face. The arrow in the panel's corner folds it away.
 
-How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head, and the panel names the part you're pulling. A WebGL shader stretches the skin like a rubber tent: the skin behind the grab point stretches toward the fingers while the rest of the face stays attached. Pixels only move along the pull and keep their order, so the image never folds. Only face pixels move (the face outline is a mask), so the background stays still; your hands are drawn on top unwarped. Released pulls follow a damped spring.
+## Eye tracking
 
-## Body Parts
+A red dot follows where you look on the screen.
 
-Open `body-parts.html`. Every part of you is coloured live: forehead, eyebrows, eyes, nose, left and right cheek, mouth, chin, left and right ear, hair, neck, arms and body, hands, clothes, glasses. Point at a part with your finger (or hover with the mouse) to see its name. Click a part in the list to spotlight it.
+1. Check the eye close-up in the panel: the rings should sit on your irises.
+2. Click **Calibrate**. Look at the dot as it moves to 13 positions. Keep your head still. The room dims while it runs.
+3. The gaze dot now follows your eyes. **Test accuracy** measures the error and draws it: white rings are where you looked, red dots are where the tracker thought.
+4. With **Learn from clicks** on, each mouse click teaches the tracker, since you look at what you click.
+5. **Pinch to click** steers a cursor with your index finger; pinch thumb and finger to click a button.
+6. **Heatmap** shows where you looked most.
 
-How (`parts.js`): no training needed. The face landmarks give the face outline, lips and eyebrows; positions are measured in face coordinates (units of the distance between the eyes) to place the eyes, nose, forehead, chin and cheeks, so it works at any distance and head tilt. MediaPipe's selfie multiclass segmenter labels hair, face skin, body skin, clothes and accessories; face skin beside the face outline at ear height is an ear, skin below the chin is the neck. Hands come from the hand tracker.
+The top reading is the typical error in pixels. Expect 100 to 200 px on a laptop webcam. It improves with even, frontal light, your face filling more of the frame, and a still head. Calibrate again if you move.
 
-## How it works
+## Face pull
 
-| Step | File | What happens |
-|---|---|---|
-| Face and iris detection | `app.js` | MediaPipe Face Landmarker finds 478 face points, including both irises. Video stays on your machine. |
-| Features | `gaze-model.js` → `extractFeatures` | For each eye: iris position (average of 5 iris points) relative to the eye corners and upper lid, MediaPipe's eye-direction scores, plus head rotation, position and distance. |
-| Calibration | `gaze-model.js` → `GazeModel` | Ridge regression maps features to screen pixels. Its strength is picked by leave-one-point-out cross-validation. The first part of each target and outlier frames are dropped. |
-| Click learning | `app.js` → `learnFromClick` | A mouse click is assumed to be where you were looking; it is added as a new calibration point. |
-| Smoothing | `gaze-model.js` → `GazeSmoother` | One Euro filter: steady gaze is smoothed hard, fast eye jumps pass through without lag. |
-| Blinks | `blink` | MediaPipe's blink scores. Blink frames are skipped (looking down is not mistaken for a blink). |
-| Position check | `app.js` → `showPosition` | Warns if you are too far, too close, off-centre, or moved since calibrating. |
-| Hand tracking | `hand.js` | MediaPipe Hand Landmarker; the index fingertip steers a cursor, thumb-index pinch clicks. |
+Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull. The skin forms a tent that peaks at your fingertips. Let go and it springs back with a wobble. Pull past the **Stretch limit** and it slips out of your fingers. Both hands work.
 
-## Accuracy
+How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head. A WebGL shader stretches the skin behind the grab point toward the fingers while the rest of the face stays attached. Pixels only move along the pull and keep their order, so the image never folds. Only face pixels move, so the background stays still; eyes, nose and lips are stiff and are not dragged by a cheek pull. Your hands are drawn on top, unwarped. Released pulls follow a damped spring.
 
-Expect around 100–200 px of error on a laptop webcam. Accuracy improves with:
+## Body parts
 
-- Even, frontal lighting (no bright window behind you)
-- Your face filling more of the frame
-- Keeping your head still after calibrating (re-calibrate if you move)
+Every part of you is coloured live: forehead, eyebrows, eyes, nose, left and right cheek, mouth, chin, ears, hair, neck, arms and body, hands, clothes, accessories. Point at a part with your finger to see its name. Click a part in the list to spotlight it.
+
+How: no training needed. The face landmarks give the face outline, lips and eyebrows. Positions are measured in face coordinates (units of the distance between the eyes), so it works at any distance and head tilt. MediaPipe's selfie multiclass segmenter labels hair, face skin, body skin, clothes and accessories. Face skin beside the face outline at ear height is an ear; skin below the chin is the neck. Hands come from the hand tracker.
+
+## Files
+
+| File | What it holds |
+|---|---|
+| `index.html`, `style.css` | The page and its look |
+| `main.js` | The shell: starts the camera, switches instruments, runs the frame loop, handles keys |
+| `core.js` | Shared parts: the camera, the MediaPipe models (loaded when first needed), screen and camera coordinates, readings |
+| `mode-eye.js` | Eye tracking: calibration, accuracy test, heatmap, click learning, position check |
+| `gaze-model.js` | Gaze features, ridge regression with leave-one-point-out cross-validation, One Euro smoothing |
+| `hand.js` | Index fingertip pointer and pinch detection |
+| `mode-pull.js` | Face pull: grab logic, springs and the WebGL warp shader |
+| `mode-parts.js`, `parts.js` | Body parts: labelling rules, colours, legend |
+| `fonts/` | Optician Sans (SIL Open Font License), used for the readings |
+| `face-pull.html`, `body-parts.html` | Redirects from the old page addresses |
+| `PRODUCT.md`, `DESIGN.md` | Who the app is for and how it should look |
+
+To add an instrument, write a module that exports `{ id, title, intro, enter, leave, frame }`, add it to the list in `main.js`, and give it a tab and a panel in `index.html`.
 
 ## Ideas to extend
 
