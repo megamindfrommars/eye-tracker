@@ -149,3 +149,5 @@ input[type="range"] { flex: 1; }
 
 #position.ok { color: #4fff9a; }
 #position.warn { color: #ffb84f; }
+
+.version { font-size: 12px; font-weight: normal; color: #777; }
