@@ -1,6 +1,6 @@
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=3";
-import { HAND_BONES, handPointer } from "./hand.js?v=3";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=4";
+import { HAND_BONES, handPointer } from "./hand.js?v=4";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -8,7 +8,9 @@ const FACE_MODEL =
 const HAND_MODEL =
   "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
 
-const BLINK = 0.45; // blink blendshape score above this = eyes closed
+// A blink is a blink score well above your normal resting score.
+// Resting scores differ per face (and rise when looking down), so it adapts.
+const BLINK_MIN = 0.5, BLINK_MARGIN = 0.3;
 const SETTLE_MS = 800; // time to let the eyes land on a target before sampling
 const SAMPLE_MS = 1200; // how long to sample each target
 const MAX_CLICK_POINTS = 40; // how many click-calibration points to remember
@@ -25,7 +27,8 @@ let latest = null; // most recent face result or null when no face
 let recent = []; // last ~0.6 s of open-eye features, for click learning
 let collector = null; // array that calibration pushes samples into
 let busy = false; // calibrating or testing
-let blinkCount = 0, wasClosed = false;
+let blinkCount = 0, wasClosed = false, blinkBase = 0.2;
+let closedFrames = 0, openFrames = 0; // counted during calibration
 let frames = 0, fpsT = performance.now();
 
 // Training data, kept so click-calibration can add to it.
@@ -134,7 +137,10 @@ function trackFace(res, now) {
   const matrix = res.facialTransformationMatrixes?.[0]?.data ?? null;
   const blend = blendMap(res.faceBlendshapes?.[0]?.categories);
   latest = extractFeatures(lm, matrix, blend, video.videoWidth, video.videoHeight);
-  const closed = latest.blink > BLINK;
+  const closed = latest.blink > Math.max(BLINK_MIN, blinkBase + BLINK_MARGIN);
+  if (!closed) blinkBase += 0.02 * (latest.blink - blinkBase);
+  $("eyes").textContent = `${closed ? "closed" : "open"} (${latest.blink.toFixed(2)})`;
+  if (busy) closed ? closedFrames++ : openFrames++;
 
   if (closed && !wasClosed) $("blinks").textContent = ++blinkCount;
   wasClosed = closed;
@@ -268,7 +274,7 @@ function drawHand(lm) {
 
 function paintHeat(x, y) {
   const g = hctx.createRadialGradient(x, y, 0, x, y, 40);
-  g.addColorStop(0, "rgba(255, 120, 40, 0.06)");
+  g.addColorStop(0, "rgba(255, 120, 40, 0.08)");
   g.addColorStop(1, "rgba(255, 120, 40, 0)");
   hctx.fillStyle = g;
   hctx.fillRect(x - 40, y - 40, 80, 80);
@@ -327,6 +333,7 @@ async function calibrate() {
   gazeEl.hidden = true;
   setStatus("Calibrating… follow the dot with your eyes, keep your head still.");
 
+  closedFrames = openFrames = 0;
   const pts = toPx(CALIB_POINTS).sort(() => Math.random() - 0.5);
   const heads = [];
   const sampler = setInterval(() => latest && heads.push(latest.head), 200);
@@ -343,6 +350,8 @@ async function calibrate() {
   });
   toggleButtons(true);
   const missing = results.filter((r) => r.samples.length < 5).length;
+  if (closedFrames > openFrames)
+    return setStatus("Calibration failed: your eyes were read as closed most of the time. Raise the camera or your screen so you look more straight at it, and try again.");
   if (calib.X.length < 100 || missing > 2)
     return setStatus("Too few samples (out of frame, or too dark?). Check the green circles are on your eyes and try again.");
 
@@ -442,5 +451,8 @@ $("btnValidate").onclick = validate;
 $("btnClearHeat").onclick = () => hctx.clearRect(0, 0, innerWidth, innerHeight);
 $("rngSmooth").oninput = (e) => (smoother.strength = +e.target.value);
 $("chkPreview").onchange = (e) => document.querySelector(".preview").classList.toggle("hidden", !e.target.checked);
+$("chkHeatmap").onchange = (e) => {
+  if (e.target.checked && !model.trained) setStatus("The heatmap starts drawing after you <b>Calibrate</b>.");
+};
 $("chkHand").onchange = (e) => e.target.checked && loadHands();
 addEventListener("pointerdown", learnFromClick);
