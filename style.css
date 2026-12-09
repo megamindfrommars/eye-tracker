@@ -25,7 +25,7 @@
   --chart-type: "Optician Sans", var(--ui);
 
   --gap: 16px;
-  --dock-w: clamp(336px, 22vw, 420px);
+  --dock-w: clamp(336px, 25vw, 460px);
   --radius: 6px;
   --lift: 0 12px 32px rgba(0, 0, 0, 0.3), 0 2px 6px rgba(0, 0, 0, 0.2);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
@@ -117,6 +117,8 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   top: 81.5%;
   translate: 0 -50%;
   display: none;
+  align-items: center;
+  gap: 6px 16px;
   width: fit-content;
   max-width: 60ch;
   margin: 0 auto;
@@ -124,13 +126,33 @@ body:not([data-camera="on"]) #video { visibility: hidden; }
   border-radius: 4px;
   background: rgba(12, 13, 13, 0.82);
   color: var(--night-text);
-  text-align: center;
-  text-wrap: balance;
   pointer-events: none;
 }
-.testing #testNote, .results #testNote { display: block; }
-.results #testNote { left: calc(var(--dock-w) + 2 * var(--gap)); top: auto; bottom: var(--gap); translate: none; }
-@media (max-width: 720px) { .testing #testNote span { display: none; } } /* stays clear of the outer targets */
+#noteText { margin: 0; text-wrap: pretty; }
+.testing #testNote, .results #testNote { display: flex; }
+.results #testNote {
+  left: calc(var(--dock-w) + 2 * var(--gap));
+  top: auto;
+  bottom: var(--gap);
+  max-width: none;
+  padding-right: 8px;
+  translate: none;
+}
+@media (max-width: 720px) { .testing #noteText span { display: none; } } /* stays clear of the outer targets */
+
+/* The way out of the test results, for a hand without an Esc key */
+#btnBack {
+  display: none;
+  flex: none;
+  min-height: 34px;
+  padding: 5px 12px;
+  border-color: var(--night-text);
+  color: var(--chart);
+  white-space: nowrap;
+  pointer-events: auto;
+}
+.results #btnBack { display: inline-flex; }
+#btnBack:hover { background: #3a3d3b; }
 
 /* ---------- Pointers and marks over the camera ---------- */
 
@@ -291,10 +313,9 @@ kbd {
   font-weight: 600;
   text-decoration: none;
   white-space: nowrap;
-  transition: background 0.15s;
 }
 .modes a:hover { background: var(--chart-press); }
-.modes a[aria-current] { background: var(--ink); color: var(--chart); transition: none; }
+.modes a[aria-current] { background: var(--ink); color: var(--chart); }
 
 /* Top right: camera state */
 #chip {
@@ -360,6 +381,11 @@ body:not([data-camera="on"]) #dock { display: none; } /* nothing to read until t
 #dock.collapsed .ladder { margin: 0; }
 #dock.collapsed .line:first-child { margin: 0; padding-bottom: 0; border: 0; }
 #dock.collapsed #dockBody { padding-bottom: 14px; }
+/* With test results on screen the dock is the number alone, low enough to
+   clear the lowest rings. */
+.results #dock.collapsed #dockTitle { display: none; }
+.results #dock.collapsed .dock-head { position: absolute; top: 0; right: 0; }
+.results #dock.collapsed #dockBody { padding-top: 14px; }
 #btnCollapse .icon { transition: rotate 0.25s var(--ease); }
 #dock.collapsed #btnCollapse .icon { rotate: 180deg; }
 
@@ -403,7 +429,7 @@ body:not([data-camera="on"]) #dock { display: none; } /* nothing to read until t
   text-align: right;
   text-wrap: balance;
 }
-.line:nth-child(1) dd { font-size: clamp(40px, 14.3cqw, 56px); }
+.line:nth-child(1) dd { font-size: clamp(48px, 15.8cqw, 64px); }
 .line:nth-child(2) dd { font-size: 26px; }
 .line:nth-child(3) dd { font-size: 20px; }
 .line:nth-child(4) dd { font-size: 18px; }
@@ -575,7 +601,7 @@ input[type="range"] { width: 100%; margin: 0; accent-color: var(--ink); }
     padding-bottom: 30px;
     mask-image: linear-gradient(var(--ink) calc(100% - 30px), transparent);
   }
-  .results #testNote { left: var(--gap); top: calc(2 * var(--gap) + 54px); bottom: auto; }
+  .results #testNote { left: var(--gap); top: 24%; bottom: auto; } /* between the two upper rows of rings */
 }
 
 @media (max-width: 560px) {

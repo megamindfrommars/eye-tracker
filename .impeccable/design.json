@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-09T20:58:33Z",
+  "generatedAt": "2026-12-09T21:13:11Z",
   "title": "Design System: Mirror Lab",
   "extensions": {
     "colorMeta": {
@@ -188,11 +188,11 @@
     "typographyMeta": {
       "reading": {
         "displayName": "Reading",
-        "purpose": "The main ladder value, read from across the room. Capitals only; scales with the dock from 40 px."
+        "purpose": "The main ladder value, read from across the room and the largest type on screen. Capitals only; scales with the dock from 48 px."
       },
       "reading-wide": {
         "displayName": "Reading, wide dock",
-        "purpose": "The main ladder value at the widest dock, 56 px."
+        "purpose": "The main ladder value at the widest dock, 64 px."
       },
       "wordmark": {
         "displayName": "Wordmark",
@@ -294,7 +294,7 @@
       "refersTo": "panel",
       "description": "An instrument's readings, largest first, like an eye chart. The main line has its label underneath and the red rule below; the dock folds down to this line alone.",
       "html": "<dl class=\"ds-ladder\"><div class=\"ds-line\"><dt>Typical error</dt><dd>112 PX</dd></div><div class=\"ds-line\"><dt>Head position</dt><dd class=\"ds-ok\">OK</dd></div><div class=\"ds-line\"><dt>Eyes</dt><dd>OPEN</dd></div><div class=\"ds-line\"><dt>Blinks</dt><dd>14</dd></div></dl>",
-      "css": ".ds-ladder { width: 304px; margin: 0; padding: 16px; border-radius: 6px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); box-shadow: 0 12px 32px rgba(0,0,0,.3), 0 2px 6px rgba(0,0,0,.2); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; } .ds-line { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; column-gap: 12px; padding: 5px 0; } .ds-line dd { grid-area: 1 / 1; margin: 0; font-family: 'Optician Sans', 'Segoe UI', system-ui, sans-serif; line-height: 1; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; } .ds-line dt { grid-area: 1 / 2; color: var(--ink-soft, #4b5054); font-size: 12px; text-align: right; } .ds-line:nth-child(1) dd { font-size: 43px; } .ds-line:nth-child(2) dd { font-size: 26px; } .ds-line:nth-child(3) dd { font-size: 20px; } .ds-line:nth-child(4) dd { font-size: 18px; } .ds-line:first-child { grid-template-columns: minmax(0,1fr); row-gap: 5px; margin-bottom: 5px; padding-bottom: 10px; border-bottom: 2px solid var(--red, #d4202c); } .ds-line:first-child dt { grid-area: 2 / 1; text-align: left; } .ds-ok { color: var(--green, #18773f); }"
+      "css": ".ds-ladder { width: 304px; margin: 0; padding: 16px; border-radius: 6px; background: var(--chart, #f6f7f4); color: var(--ink, #121314); box-shadow: 0 12px 32px rgba(0,0,0,.3), 0 2px 6px rgba(0,0,0,.2); font: 14px/1.45 'Segoe UI', system-ui, sans-serif; } .ds-line { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: baseline; column-gap: 12px; padding: 5px 0; } .ds-line dd { grid-area: 1 / 1; margin: 0; font-family: 'Optician Sans', 'Segoe UI', system-ui, sans-serif; line-height: 1; letter-spacing: .03em; text-transform: uppercase; white-space: nowrap; } .ds-line dt { grid-area: 1 / 2; color: var(--ink-soft, #4b5054); font-size: 12px; text-align: right; } .ds-line:nth-child(1) dd { font-size: 48px; } .ds-line:nth-child(2) dd { font-size: 26px; } .ds-line:nth-child(3) dd { font-size: 20px; } .ds-line:nth-child(4) dd { font-size: 18px; } .ds-line:first-child { grid-template-columns: minmax(0,1fr); row-gap: 5px; margin-bottom: 5px; padding-bottom: 10px; border-bottom: 2px solid var(--red, #d4202c); } .ds-line:first-child dt { grid-area: 2 / 1; text-align: left; } .ds-ok { color: var(--green, #18773f); }"
     },
     {
       "name": "Instrument tabs",
@@ -370,7 +370,7 @@
       },
       {
         "name": "The Ladder Rule",
-        "body": "The most important reading is always the first line. It scales with the dock, from 40 px to 56 px, with its label underneath and the red rule below it. The lines after it step down 26, 20, 18 px with their labels at the side. A value that is too long shrinks to fit; it never wraps.",
+        "body": "The most important reading is always the first line. It is the largest type on screen and scales with the dock, from 48 px to 64 px, with its label underneath and the red rule below it. The lines after it step down 26, 20, 18 px with their labels at the side. A value that is too long shrinks to fit; it never wraps.",
         "section": "typography"
       }
     ],

@@ -1,9 +1,9 @@
 // Face pull: pinch your face in front of the camera and stretch it like rubber.
 // MediaPipe finds the face and hands; a WebGL shader warps the camera image.
 
-import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=14";
-import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=14";
-import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=14";
+import { $, cam, video, detect, loadModel, models, say, setReading } from "./core.js?v=15";
+import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=15";
+import { FACE_OVAL, PART, PART_INFO, faceFrame, inFace, classifyFace, stiffPartAt, stiffShapes, noseBlock, onNose, aboveNose } from "./parts.js?v=15";
 
 const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 // Real skin only stretches so far, then slips out of your fingers. The skin

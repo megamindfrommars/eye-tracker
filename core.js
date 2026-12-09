@@ -116,7 +116,7 @@ export const dockFolded = () => $("dock").classList.contains("collapsed");
 
 /** A line of help while the panels are away for a test. A small window shows only the first part. */
 export function testNote(text, more = "") {
-  $("testNote").replaceChildren(text, Object.assign(document.createElement("span"), { textContent: ` ${more}` }));
+  $("noteText").replaceChildren(text, Object.assign(document.createElement("span"), { textContent: ` ${more}` }));
 }
 
 // ---------- Status line and readings ----------

@@ -6,7 +6,7 @@
   <title>Mirror Lab</title>
   <meta name="description" content="Eye tracking, face pull and body-part labelling from your webcam. Runs in the browser; video stays on your device." />
   <link rel="preload" href="fonts/optician-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body data-mode="eye" data-camera="off">
 
@@ -33,7 +33,10 @@
   <div id="gaze" hidden></div>
   <div id="hand" hidden></div>
   <div id="tag" hidden></div>
-  <p id="testNote" role="status"></p>
+  <div id="testNote">
+    <p id="noteText" role="status"></p>
+    <button id="btnBack" class="btn">Back to camera <kbd>Esc</kbd></button>
+  </div>
 
   <!-- Top left: name and instruments -->
   <header id="bar" class="chrome">
@@ -60,7 +63,7 @@
     <span id="camState"><span class="long">Camera </span><span id="camWord">off</span></span>
     <span class="fps"><span id="fps">0</span> fps<span class="slow-note">, slow</span></span>
     <span class="private"><span class="long">Stays on this device</span><span class="short">On device</span></span>
-    <span class="version">v14</span>
+    <span class="version">v15</span>
     <button id="btnHide" class="icon-btn" aria-label="Hide controls" title="Hide controls (H)">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></svg>
     </button>
@@ -145,6 +148,6 @@
 
   <button id="btnShow" class="btn" hidden>Show controls <kbd>H</kbd></button>
 
-  <script type="module" src="main.js?v=14"></script>
+  <script type="module" src="main.js?v=15"></script>
 </body>
 </html>

@@ -2,9 +2,9 @@
 // Calibrate by following a target; a small model then maps eye features to
 // screen positions. Test accuracy measures how far off it is.
 
-import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=14";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=14";
-import { HAND_BONES, handPointer } from "./hand.js?v=14";
+import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=15";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=15";
+import { HAND_BONES, handPointer } from "./hand.js?v=15";
 
 // A blink is a blink score well above your normal resting score.
 // Resting scores differ per face (and rise when looking down), so it adapts.
@@ -290,7 +290,8 @@ const CALIB_POINTS = [
   [0.06, 0.92], [0.5, 0.92], [0.94, 0.92],
   [0.28, 0.29], [0.72, 0.29], [0.28, 0.71], [0.72, 0.71],
 ];
-const TEST_POINTS = [[0.2, 0.2], [0.8, 0.2], [0.5, 0.4], [0.2, 0.8], [0.8, 0.8], [0.5, 0.65]];
+// The lower pair sits at 0.75 so its result rings clear the folded dock in a short window.
+const TEST_POINTS = [[0.2, 0.2], [0.8, 0.2], [0.5, 0.4], [0.2, 0.75], [0.8, 0.75], [0.5, 0.65]];
 
 /**
  * Show the target at each point and collect feature samples there.
@@ -396,7 +397,7 @@ async function validate() {
   foldDock(true);
   lights();
   setReading("eyeError", `${Math.round(mean)} PX`, "", `Gaze error, ${pct.toFixed(1)}% of screen`);
-  testNote("White rings: where you looked. Red: where your gaze was read.", "Esc brings the camera back.");
+  testNote("White rings: where you looked. Red: where your gaze was read.");
   status(`Average error ${Math.round(mean)} px, ${pct.toFixed(1)}% of the screen. Press <b>Test accuracy</b> to measure again.`);
 }
 
@@ -424,7 +425,7 @@ function drawTestResult(tx, ty, mx, my, preds) {
 /** Clicking while looking at the mouse pointer = one more calibration point. */
 function learnFromClick(e) {
   if (!active || !model.trained || busy || !$("chkLearn").checked || e.pointerType !== "mouse") return;
-  if (e.target.closest(".chrome")) return;
+  if (e.target.closest(".chrome, #testNote")) return;
   const now = performance.now();
   const feats = recent.filter((r) => now - r.t < 400).map((r) => r.f);
   if (feats.length < 3) return;
@@ -464,7 +465,7 @@ function clearMap() {
 
 $("btnCalibrate").onclick = calibrate;
 $("btnValidate").onclick = validate;
-$("btnClearMap").onclick = clearMap;
+$("btnClearMap").onclick = $("btnBack").onclick = clearMap;
 $("rngSmooth").oninput = (e) => (smoother.strength = +e.target.value);
 $("chkMarks").onchange = clearOverlay;
 $("chkHeatmap").onchange = (e) => {
