@@ -8,55 +8,97 @@ export const EYES = {
 };
 const NOSE_TIP = 1;
 
+// MediaPipe blendshapes that describe where the eyes point, and blinks.
+export const LOOK_SHAPES = [
+  "eyeLookInLeft", "eyeLookOutLeft", "eyeLookUpLeft", "eyeLookDownLeft",
+  "eyeLookInRight", "eyeLookOutRight", "eyeLookUpRight", "eyeLookDownRight",
+];
+export const BLINK_SHAPES = ["eyeBlinkLeft", "eyeBlinkRight"];
+
+/** Turn MediaPipe's blendshape list into a { name: score } map. */
+export function blendMap(categories) {
+  const m = {};
+  for (const c of categories ?? []) m[c.categoryName] = c.score;
+  return m;
+}
+
 /**
- * Describe one eye: where the iris sits inside the eye opening, plus openness.
+ * Describe one eye: where the iris sits inside the eye opening.
  * Points are scaled to pixels (w, h) so the eye's aspect ratio is correct.
+ * The iris centre is the average of its 5 landmarks, which is steadier than 1.
  */
 export function eyeGeometry(lm, eye, w, h) {
   const P = (i) => ({ x: lm[i].x * w, y: lm[i].y * h });
-  const a = P(eye.outer), b = P(eye.inner), t = P(eye.top), bo = P(eye.bottom), iris = P(eye.iris);
+  const a = P(eye.outer), b = P(eye.inner), t = P(eye.top), bo = P(eye.bottom);
+  const irisPts = [eye.iris, ...eye.irisRing].map(P);
+  const iris = {
+    x: irisPts.reduce((s, p) => s + p.x, 0) / irisPts.length,
+    y: irisPts.reduce((s, p) => s + p.y, 0) / irisPts.length,
+  };
 
   const dx = b.x - a.x, dy = b.y - a.y;
   const len = Math.hypot(dx, dy) || 1;
   const ux = dx / len, uy = dy / len; // along the eye
   const vx = -uy, vy = ux; // perpendicular to it
 
-  const midX = (t.x + bo.x) / 2, midY = (t.y + bo.y) / 2;
+  const midX = (a.x + b.x) / 2, midY = (a.y + b.y) / 2;
   return {
     // 0 = outer corner, 1 = inner corner
     x: ((iris.x - a.x) * ux + (iris.y - a.y) * uy) / len,
-    // relative to the middle of the lids, in eye widths
+    // iris height relative to the line between the corners, in eye widths
     y: ((iris.x - midX) * vx + (iris.y - midY) * vy) / len,
-    // eye aspect ratio: drops sharply during a blink
+    // iris to upper lid: the upper lid follows the eye when looking down
+    lid: ((iris.x - t.x) * vx + (iris.y - t.y) * vy) / len,
+    // eye aspect ratio (openness)
     ear: Math.hypot(t.x - bo.x, t.y - bo.y) / len,
+    width: len,
   };
 }
 
 /**
  * Build the feature vector fed to the regression.
- * `matrix` is MediaPipe's 4x4 facial transformation matrix (column-major), or null.
+ * `matrix`: MediaPipe's 4x4 facial transformation matrix (column-major), or null.
+ * `blend`: map from blendMap(), or {}.
  */
-export function extractFeatures(lm, matrix, w, h) {
+export function extractFeatures(lm, matrix, blend, w, h) {
   const r = eyeGeometry(lm, EYES.right, w, h);
   const l = eyeGeometry(lm, EYES.left, w, h);
   const gx = (r.x + (1 - l.x)) / 2; // mirror the left eye so both increase the same way
   const gy = (r.y + l.y) / 2;
 
-  // Head direction: forward axis of the rotation matrix (column 2).
   const yaw = matrix ? matrix[8] : 0;
   const pitch = matrix ? matrix[9] : 0;
+  const roll = matrix ? matrix[1] : 0;
   const nose = lm[NOSE_TIP];
+  const scale = (r.width + l.width) / 2 / w; // how close the face is
 
   const features = [
-    r.x, r.y, l.x, l.y,
+    r.x, r.y, l.x, l.y, r.lid, l.lid, r.ear, l.ear,
     gx * gx, gy * gy, gx * gy,
-    yaw, pitch,
-    nose.x, nose.y,
+    ...LOOK_SHAPES.map((n) => blend[n] ?? 0),
+    yaw, pitch, roll, nose.x, nose.y, scale,
   ];
-  return { features, ear: (r.ear + l.ear) / 2, right: r, left: l };
+  const blink = Math.max(blend.eyeBlinkLeft ?? 0, blend.eyeBlinkRight ?? 0);
+  return { features, blink, head: { x: nose.x, y: nose.y, scale } };
 }
 
-/** Solve A x = b by Gaussian elimination with partial pivoting (A is n×n). */
+/**
+ * Clean the samples collected while looking at one target:
+ * drop the first part (the eyes may still be arriving) and outliers.
+ */
+export function cleanSamples(samples, dropFirst = 0.2) {
+  const s = samples.slice(Math.floor(samples.length * dropFirst));
+  if (s.length < 5) return s;
+  const key = (f) => [f[0] - f[2], f[1] + f[3]]; // horizontal and vertical iris position
+  const med = (arr) => [...arr].sort((a, b) => a - b)[Math.floor(arr.length / 2)];
+  const ks = s.map(key);
+  const mx = med(ks.map((k) => k[0])), my = med(ks.map((k) => k[1]));
+  const d = ks.map((k) => Math.hypot(k[0] - mx, k[1] - my));
+  const mad = med(d) || 1e-9;
+  return s.filter((_, i) => d[i] <= 3 * mad);
+}
+
+/** Solve A x = b by Gauss-Jordan elimination with partial pivoting (A is n×n). */
 function solve(A, b) {
   const n = b.length;
   const M = A.map((row, i) => [...row, b[i]]);
@@ -74,79 +116,115 @@ function solve(A, b) {
   return M.map((row, i) => row[n] / (M[i][i] || 1e-12));
 }
 
+const LAMBDAS = [0.01, 0.03, 0.1, 0.3, 1, 3, 10];
+
 /**
  * Ridge regression from features to screen (x, y).
- * Features are standardised first so one lambda suits all of them.
+ * Features are standardised; the regularisation strength is chosen by
+ * leave-one-target-out cross-validation, so it adapts to each person and camera.
  */
 export class GazeModel {
-  constructor(lambda = 0.5) {
-    this.lambda = lambda;
+  constructor() {
     this.trained = false;
+    this.lambda = 1;
   }
 
-  fit(X, Y) {
+  /** X: features, Y: [x, y] targets, groups: which target each sample belongs to. */
+  fit(X, Y, groups, { crossValidate = true } = {}) {
     const n = X.length, d = X[0].length;
     this.mean = Array(d).fill(0);
     this.std = Array(d).fill(0);
     for (const x of X) x.forEach((v, j) => (this.mean[j] += v / n));
     for (const x of X) x.forEach((v, j) => (this.std[j] += (v - this.mean[j]) ** 2 / n));
     this.std = this.std.map((s) => Math.sqrt(s) || 1);
+    const Z = X.map((x) => this.#z(x));
 
-    const Z = X.map((x) => [1, ...this.#norm(x)]); // leading 1 = bias
-    const D = d + 1;
-    const ZtZ = Array.from({ length: D }, () => Array(D).fill(0));
-    const ZtYx = Array(D).fill(0), ZtYy = Array(D).fill(0);
-    Z.forEach((z, i) => {
-      for (let a = 0; a < D; a++) {
-        ZtYx[a] += z[a] * Y[i][0];
-        ZtYy[a] += z[a] * Y[i][1];
-        for (let b = 0; b < D; b++) ZtZ[a][b] += z[a] * z[b];
+    const ids = [...new Set(groups)];
+    if (crossValidate && ids.length >= 4) {
+      let best = Infinity;
+      for (const lam of LAMBDAS) {
+        let err = 0;
+        for (const g of ids) {
+          const tr = Z.map((_, i) => i).filter((i) => groups[i] !== g);
+          const te = Z.map((_, i) => i).filter((i) => groups[i] === g);
+          const [wx, wy] = fitWeights(tr.map((i) => Z[i]), tr.map((i) => Y[i]), lam);
+          for (const i of te) err += Math.hypot(dot(wx, Z[i]) - Y[i][0], dot(wy, Z[i]) - Y[i][1]);
+        }
+        err /= n;
+        if (err < best) [best, this.lambda] = [err, lam];
       }
-    });
-    for (let a = 1; a < D; a++) ZtZ[a][a] += this.lambda * n / 100; // don't penalise bias
+      this.cvError = best; // expected error on points it hasn't seen, in px
+    }
 
-    this.wx = solve(ZtZ, ZtYx);
-    this.wy = solve(ZtZ, ZtYy);
+    [this.wx, this.wy] = fitWeights(Z, Y, this.lambda);
     this.trained = true;
-
-    const errs = X.map((x, i) => {
-      const [px, py] = this.predict(x);
-      return Math.hypot(px - Y[i][0], py - Y[i][1]);
-    });
-    return errs.reduce((s, e) => s + e, 0) / errs.length; // mean training error, px
+    return this.cvError;
   }
 
-  #norm(x) {
-    return x.map((v, j) => (v - this.mean[j]) / this.std[j]);
+  #z(x) {
+    return [1, ...x.map((v, j) => (v - this.mean[j]) / this.std[j])]; // leading 1 = bias
   }
 
   predict(x) {
-    const z = [1, ...this.#norm(x)];
-    const dot = (w) => w.reduce((s, wi, i) => s + wi * z[i], 0);
-    return [dot(this.wx), dot(this.wy)];
+    const z = this.#z(x);
+    return [dot(this.wx, z), dot(this.wy, z)];
   }
 }
 
+const dot = (w, z) => w.reduce((s, wi, i) => s + wi * z[i], 0);
+
+function fitWeights(Z, Y, lambda) {
+  const n = Z.length, D = Z[0].length;
+  const A = Array.from({ length: D }, () => Array(D).fill(0));
+  const bx = Array(D).fill(0), by = Array(D).fill(0);
+  for (let i = 0; i < n; i++) {
+    const z = Z[i];
+    for (let a = 0; a < D; a++) {
+      bx[a] += z[a] * Y[i][0];
+      by[a] += z[a] * Y[i][1];
+      const za = z[a], row = A[a];
+      for (let b = a; b < D; b++) row[b] += za * z[b];
+    }
+  }
+  for (let a = 0; a < D; a++) for (let b = 0; b < a; b++) A[a][b] = A[b][a];
+  for (let a = 1; a < D; a++) A[a][a] += lambda * n; // don't penalise the bias
+  return [solve(A, bx), solve(A, by)];
+}
+
 /**
- * Smooths the gaze point. Small jitter is smoothed heavily; big jumps
- * (saccades, when the eye snaps to a new spot) pass through quickly.
+ * One Euro filter: smooths heavily while the gaze is steady (removes jitter)
+ * and lightly while it moves fast (removes lag). `strength` is 0..1.
  */
 export class GazeSmoother {
-  constructor(strength = 0.75, jumpPx = 150) {
+  constructor(strength = 0.75) {
     this.strength = strength;
-    this.jumpPx = jumpPx;
-    this.p = null;
-  }
-
-  update(x, y) {
-    if (!this.p) return (this.p = [x, y]);
-    const dist = Math.hypot(x - this.p[0], y - this.p[1]);
-    const k = dist > this.jumpPx ? this.strength * 0.3 : this.strength;
-    this.p = [this.p[0] * k + x * (1 - k), this.p[1] * k + y * (1 - k)];
-    return this.p;
+    this.reset();
   }
 
   reset() {
     this.p = null;
+    this.v = [0, 0];
+    this.t = 0;
+  }
+
+  update(x, y, tMs = performance.now()) {
+    if (!this.p) {
+      this.p = [x, y];
+      this.t = tMs;
+      return this.p;
+    }
+    const dt = Math.max((tMs - this.t) / 1000, 1e-3);
+    this.t = tMs;
+    const minCutoff = 0.05 + 3 * (1 - this.strength) ** 2; // Hz
+    const beta = 0.004;
+    const alpha = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+
+    const raw = [(x - this.p[0]) / dt, (y - this.p[1]) / dt];
+    const av = alpha(1);
+    this.v = this.v.map((v, i) => v + av * (raw[i] - v));
+    const speed = Math.hypot(...this.v);
+    const a = alpha(minCutoff + beta * speed);
+    this.p = [this.p[0] + a * (x - this.p[0]), this.p[1] + a * (y - this.p[1])];
+    return this.p;
   }
 }

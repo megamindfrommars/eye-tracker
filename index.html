@@ -16,6 +16,9 @@
   <!-- The gaze cursor -->
   <div id="gaze" hidden></div>
 
+  <!-- The hand cursor -->
+  <div id="hand" hidden></div>
+
   <!-- Control panel -->
   <aside id="panel">
     <h1>Eye Tracker</h1>
@@ -25,6 +28,7 @@
       <video id="video" playsinline muted></video>
       <canvas id="overlay"></canvas>
     </div>
+    <canvas id="eyeZoom" width="560" height="160" title="Zoomed view of your eyes"></canvas>
 
     <div class="buttons">
       <button id="btnStart">Start camera</button>
@@ -32,6 +36,8 @@
       <button id="btnValidate" disabled>Test accuracy</button>
     </div>
 
+    <label><input type="checkbox" id="chkLearn" checked /> Learn from my clicks</label>
+    <label><input type="checkbox" id="chkHand" disabled /> Hand tracking (pinch to click)</label>
     <label><input type="checkbox" id="chkHeatmap" /> Draw heatmap</label>
     <label><input type="checkbox" id="chkPreview" checked /> Show camera</label>
     <label>Smoothing
@@ -40,11 +46,12 @@
     <button id="btnClearHeat" class="small">Clear heatmap</button>
 
     <dl class="stats">
+      <dt>Position</dt><dd id="position">–</dd>
       <dt>FPS</dt><dd id="fps">–</dd>
       <dt>Blinks</dt><dd id="blinks">0</dd>
       <dt>Error</dt><dd id="error">–</dd>
     </dl>
-    <p class="hint">Keep your head still and your face evenly lit. Re-calibrate if you move.</p>
+    <p class="hint">Tips: light on your face (not behind you), face filling more of the camera, head still. Click things while looking at the mouse to improve accuracy.</p>
   </aside>
 
   <script type="module" src="app.js"></script>

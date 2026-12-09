@@ -34,14 +34,23 @@ body.calibrating #panel { opacity: 0; pointer-events: none; }
 h1 { margin: 0 0 4px; font-size: 18px; }
 #status { margin: 0 0 12px; color: #a9abb3; min-height: 2.8em; }
 
-.preview { position: relative; width: 100%; aspect-ratio: 4 / 3; margin-bottom: 12px; }
+.preview { position: relative; width: 100%; aspect-ratio: 16 / 9; margin-bottom: 6px; }
 .preview video, .preview canvas {
   position: absolute; inset: 0; width: 100%; height: 100%;
   border-radius: 8px;
   transform: scaleX(-1); /* mirror, like a selfie */
 }
-.preview video { object-fit: cover; background: #000; }
-.preview.hidden { display: none; }
+.preview video { object-fit: fill; background: #000; }
+.preview.hidden, .preview.hidden + #eyeZoom { display: none; }
+
+#eyeZoom {
+  display: block;
+  width: 100%;
+  margin-bottom: 12px;
+  border-radius: 8px;
+  background: #000;
+  transform: scaleX(-1); /* mirrored like the preview */
+}
 
 .buttons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
 
@@ -108,3 +117,35 @@ input[type="range"] { flex: 1; }
   background: #101114;
 }
 #target.collecting { transform: scale(0.55); }
+
+#hand {
+  position: fixed;
+  left: 0; top: 0;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border-radius: 50%;
+  background: rgba(79, 195, 255, 0.35);
+  border: 2px solid #4fc3ff;
+  pointer-events: none;
+  z-index: 11;
+  transform: translate(-100px, -100px); /* off-screen until a hand is seen */
+  transition: background 0.1s, scale 0.1s;
+}
+#hand.pinch { background: #4fc3ff; scale: 0.7; }
+#hand.lost { opacity: 0.2; }
+
+.ripple {
+  position: fixed;
+  width: 40px; height: 40px;
+  margin: -20px 0 0 -20px;
+  border: 3px solid;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 30;
+  animation: ripple 0.6s ease-out forwards;
+}
+@keyframes ripple { from { scale: 0.3; opacity: 1; } to { scale: 1.6; opacity: 0; } }
+
+#position.ok { color: #4fff9a; }
+#position.warn { color: #ffb84f; }
