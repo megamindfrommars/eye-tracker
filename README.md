@@ -27,7 +27,13 @@ Then open http://localhost:8000 in Chrome, Edge or Firefox.
 
 Open `face-pull.html` (or the link in the eye tracker panel). Pinch your cheek, chin or nose with thumb and index finger in front of the camera and pull: the skin stretches with your fingers. Let go and it springs back with a wobble. Pull too far and it slips. Both hands work. **Stiffness** and **Wobble** change how the skin behaves; **H** hides the panel.
 
-How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head. A WebGL shader warps the camera image around each pull (a Gaussian-weighted displacement whose radius grows with the pull, so the image never folds), and your hands are drawn on top unwarped. Released pulls follow a damped spring.
+How: MediaPipe tracks the face and both hands. A pinch grabs the nearest face point, so the grab moves with your head, and the panel names the part you're pulling. A WebGL shader stretches the skin like a rubber tent: the skin behind the grab point stretches toward the fingers while the rest of the face stays attached. Pixels only move along the pull and keep their order, so the image never folds. Only face pixels move (the face outline is a mask), so the background stays still; your hands are drawn on top unwarped. Released pulls follow a damped spring.
+
+## Body Parts
+
+Open `body-parts.html`. Every part of you is coloured live: forehead, eyebrows, eyes, nose, left and right cheek, mouth, chin, left and right ear, hair, neck, arms and body, hands, clothes, glasses. Point at a part with your finger (or hover with the mouse) to see its name. Click a part in the list to spotlight it.
+
+How (`parts.js`): no training needed. The face landmarks give the face outline, lips and eyebrows; positions are measured in face coordinates (units of the distance between the eyes) to place the eyes, nose, forehead, chin and cheeks, so it works at any distance and head tilt. MediaPipe's selfie multiclass segmenter labels hair, face skin, body skin, clothes and accessories; face skin beside the face outline at ear height is an ear, skin below the chin is the neck. Hands come from the hand tracker.
 
 ## How it works
 

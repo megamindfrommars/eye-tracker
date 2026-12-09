@@ -172,3 +172,52 @@ input[type="range"] { flex: 1; }
 }
 #panel.hidden-panel { display: none; }
 #panel a { color: #8fb0ff; }
+
+/* ---------- Body Parts page ---------- */
+#parts {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  object-fit: cover;
+  transform: scaleX(-1); /* mirrored like the camera */
+  pointer-events: none;
+}
+.parts-page video.offscreen { transform: scaleX(-1); z-index: 0; }
+.parts-page #parts { z-index: 1; }
+#tag {
+  position: fixed;
+  left: 0; top: 0;
+  margin: -44px 0 0 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(16, 17, 20, 0.85);
+  color: #fff;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 10;
+}
+.pointing { margin: 10px 0 6px; }
+#legend {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 40vh;
+  overflow-y: auto;
+  font-size: 13px;
+}
+#legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#legend li:hover { background: #2c2e35; }
+#legend li.on { outline: 1px solid #8fb0ff; }
+#legend li.pointed { background: #3a3c44; font-weight: 600; }
+#legend .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+#legend .name { flex: 1; }
+#legend .pct { color: #a9abb3; font-variant-numeric: tabular-nums; }

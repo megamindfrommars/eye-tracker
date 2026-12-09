@@ -3,6 +3,7 @@
 
 import { FaceLandmarker, HandLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
 import { HAND_BONES, isPinching, pinchPoint } from "./hand.js?v=7";
+import { FACE_OVAL, PART_INFO, faceFrame, inFace, classifyFace } from "./parts.js?v=7";
 
 const WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
 const FACE_MODEL =
@@ -14,9 +15,6 @@ const MAX_PULLS = 4; // pulls the shader handles at once (held + springing back)
 const SLIP = 1.3; // pull farther than this many face-widths and the skin slips out
 const HAND_GRACE_MS = 200; // keep holding through brief tracking dropouts
 const FACE_EDGES = [234, 454]; // landmarks at the left and right edge of the face
-// Face outline, in order around the face (MediaPipe face mesh silhouette).
-const FACE_OVAL = [10, 338, 297, 332, 284, 251, 389, 356, 454, 323, 361, 288, 397, 365, 379, 378,
-  400, 377, 152, 148, 176, 149, 150, 136, 172, 58, 132, 93, 234, 127, 162, 21, 54, 103, 67, 109];
 
 const $ = (id) => document.getElementById(id);
 const video = $("video"), canvas = $("view");
@@ -279,7 +277,7 @@ function detect(now) {
       box.x0 = Math.min(box.x0, x); box.x1 = Math.max(box.x1, x);
       box.y0 = Math.min(box.y0, y); box.y1 = Math.max(box.y1, y);
     }
-    face = { lm, box, width: len(sub(A(lm[FACE_EDGES[1]]), A(lm[FACE_EDGES[0]]))) };
+    face = { lm, box, width: len(sub(A(lm[FACE_EDGES[1]]), A(lm[FACE_EDGES[0]]))), geom: faceFrame(lm, aspect) };
   }
   $("faceState").textContent = lm ? "found" : face ? "hidden (using last position)" : "not found";
 
@@ -310,8 +308,10 @@ function detect(now) {
       hands.delete(id);
     }
 
-  const pulling = [...hands.values()].filter((h) => h.grab).length;
-  $("handState").textContent = list.length ? `${list.length}${pulling ? `, pulling ${pulling}` : ""}` : "none";
+  const pulled = [...hands.values()].filter((h) => h.grab).map((h) => h.grab.part);
+  $("handState").textContent = pulled.length
+    ? `pulling ${pulled.join(" + ")}`
+    : list.length ? `${list.length} seen, not pinching` : "none";
 }
 
 /** Start holding the skin under the pinch. It's attached to the nearest face point. */
@@ -330,7 +330,9 @@ function grab(h) {
       g.off = sub(P, A(face.lm[g.anchor]));
     }
   }
-  if (g.anchor !== null) h.grab = g; // pinching the background does nothing
+  if (g.anchor === null) return; // pinching the background does nothing
+  g.part = face.geom && inFace(P, face.geom) ? PART_INFO[classifyFace(P, face.geom)].name : "face edge";
+  h.grab = g;
 }
 
 function release(h) {
