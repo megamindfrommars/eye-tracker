@@ -1,8 +1,8 @@
 // Body parts: colour each part of you live (nose, cheeks, ears, hair, neck, hands…).
 
-import { $, cam, video, detect, loadModel, models, say, setReading, toScreen, toCamera } from "./core.js?v=17";
-import { HAND_BONES } from "./hand.js?v=17";
-import { PART, PART_INFO, faceFrame, labelImage } from "./parts.js?v=17";
+import { $, cam, video, detect, loadModel, models, say, setReading, toScreen, toCamera } from "./core.js?v=18";
+import { HAND_BONES } from "./hand.js?v=18";
+import { PART, PART_INFO, faceFrame, labelImage } from "./parts.js?v=18";
 
 const GRID_W = 256; // labels are worked out on a grid this wide (the segmenter's own resolution)
 const SHOWN = Object.values(PART).filter((p) => p !== PART.BACKGROUND && p !== PART.FACE);

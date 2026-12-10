@@ -6,7 +6,7 @@
   <title>Mirror Lab</title>
   <meta name="description" content="Eye tracking, face pull and body-part labelling from your webcam. Runs in the browser; video stays on your device." />
   <link rel="preload" href="fonts/optician-sans.woff2" as="font" type="font/woff2" crossorigin />
-  <link rel="stylesheet" href="style.css?v=17" />
+  <link rel="stylesheet" href="style.css?v=18" />
 </head>
 <body data-mode="eye" data-camera="off">
 
@@ -63,7 +63,7 @@
     <span id="camState"><span class="long">Camera </span><span id="camWord">off</span></span>
     <span class="fps"><span id="fps">0</span> fps<span class="slow-note">, slow</span></span>
     <span class="private"><span class="long">Stays on this device</span><span class="short">On device</span></span>
-    <span class="version">v17</span>
+    <span class="version">v18</span>
     <button id="btnHide" class="icon-btn" aria-label="Hide controls" title="Hide controls (H)">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7" /></svg>
     </button>
@@ -127,7 +127,7 @@
           <input type="range" id="rngWobble" min="0" max="0.9" step="0.05" value="0.5" />
           <output data-unit="%"></output>
         </label>
-        <p class="hint">Let go and the skin springs back. Pull past the stretch limit and it slips out of your fingers. A nose gives about a centimetre, then slips. Both hands work.</p>
+        <p class="hint">Let go and the skin springs back. Pull past the stretch limit and it slips out of your fingers. A nose stretches about as far as a cheek: furthest down over the mouth, least up toward the eyes. Both hands work.</p>
       </section>
 
       <!-- Body parts -->
@@ -148,6 +148,6 @@
 
   <button id="btnShow" class="btn" hidden>Show controls <kbd>H</kbd></button>
 
-  <script type="module" src="main.js?v=17"></script>
+  <script type="module" src="main.js?v=18"></script>
 </body>
 </html>

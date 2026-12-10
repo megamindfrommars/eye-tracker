@@ -161,21 +161,22 @@ export function stiffShapes(g) {
   ];
 }
 
-const NOSE_BALL = 0.1; // half the height of the part of the nose that moves in one piece, in eye distances
-
 /**
- * The tip of the nose and the wings beside it as an ellipse, in face
- * coordinates. It is gristle, so it keeps its shape when pulled; the
- * nostrils below it stay attached to the lip. `lift` raises the top edge.
+ * The part of the nose that moves in one piece when it is pulled, as an
+ * ellipse in face coordinates: the tip, the wings beside it and the nostrils.
+ * `lift` raises the top edge. `up` (0..1) leaves the nostrils out: pulled
+ * upward they stay attached to the lip and stretch.
  */
-export function noseBlock(g, lift = 0) {
-  return { u: 0, v: g.vNoseTip - lift / 2, ru: g.noseHalf, rv: NOSE_BALL + lift / 2 };
+export function noseBlock(g, lift = 0, up = 0) {
+  const top = g.vNoseTip - 0.17 - lift;
+  const bottom = g.vNoseBase + 0.03 + up * (g.vNoseTip + 0.1 - g.vNoseBase - 0.03);
+  return { u: 0, v: (top + bottom) / 2, ru: g.noseHalf, rv: (bottom - top) / 2 };
 }
 
 /** Is p on the lower half of the nose, or close enough that a pinch there takes hold of it? */
 export function onNose(p, g) {
-  const [u, v] = g.uv(p), b = noseBlock(g);
-  return (u / (1.05 * b.ru)) ** 2 + ((v - b.v) / (2.4 * b.rv)) ** 2 < 1;
+  const [u, v] = g.uv(p);
+  return (u / (1.05 * g.noseHalf)) ** 2 + ((v - g.vNoseTip) / 0.24) ** 2 < 1;
 }
 
 /** Is p above the top of the nose bridge, where the nose is fixed to the skull? */

@@ -2,9 +2,9 @@
 // Calibrate by following a target; a small model then maps eye features to
 // screen positions. Test accuracy measures how far off it is.
 
-import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=17";
-import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=17";
-import { HAND_BONES, handPointer } from "./hand.js?v=17";
+import { $, video, detect, loadModel, models, say, setReading, toScreen, octx, clearOverlay, sizeCanvas, sleep, foldDock, dockFolded, testNote } from "./core.js?v=18";
+import { EYES, blendMap, extractFeatures, cleanSamples, GazeModel, GazeSmoother } from "./gaze-model.js?v=18";
+import { HAND_BONES, handPointer } from "./hand.js?v=18";
 
 // A blink is a blink score well above your normal resting score.
 // Resting scores differ per face (and rise when looking down), so it adapts.
